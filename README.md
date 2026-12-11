@@ -1,20 +1,21 @@
-# AgentOrchestrator
+# Agent Orchestrator
+
+Contains an optional UE plugin for agents to use the engine without griefing each other, and the Agent Manager
+
 
 ## Agent Manager
 
-A manager for running many agentic AIs on many subscriptions at once: for example 10 Claude agents on 2 Anthropic subscriptions and 4 Codex agents on 3 OpenAI subscriptions.
+A manager for running many agentic AIs on many subscriptions at once: for example 10 Claude agents on 2 Anthropic subscriptions - and 4 Codex agents on 3 OpenAI subscriptions.
 
 It is designed for Unreal Engine but its fine to use it on anything. A separate orchestration layer lets the agents work together on the editor, on multiple editors and on shared assets without tripping over each other.
-
-It also shows Neon agents (Google's Antigravity CLI, `agy`). Those are read only for now, you can't send to them or rename them from the manager.
 
 The easiest way to set it all up is to clone the repo, open Claude Code or Codex in it and ask it to set everything up for you. `CLAUDE.md` tells it what to do.
 
 ## Master Agent
 
-You can spawn a MASTER AGENT (right click → *New MASTER AGENT*). It manages all the other agents and sorts them out when they get stuck or deadlocked. It is also useful for queueing things like deployments or pushes to run once all the work is completed and tested.
+You can spawn a MASTER AGENT (right click → *New MASTER AGENT*). It manages all the other agents and sorts them out when they get stuck or deadlocked. It's useful for source control management, running subagents for parallel psuedo-user testing (useful for game dev) and keeping the agents working overnight when you go to bed. MASTER AGENT can communicate with other agents
 
-It is also the agent to use for developing Agent Manager itself, if you want to change it or add features.
+It is also the optimal agent to use for developing Agent Manager itself, if you want to change it or add features. Tailor it to your own workflow
 
 ## Architecture
 
@@ -24,12 +25,15 @@ It is also the agent to use for developing Agent Manager itself, if you want to 
 
 | Input | Does |
 |---|---|
-| Right click → *New Claude* / *New Codex* | New agent |
-| Right click → *New category* | Group agents in a box |
-| `C` | Toggle agent chat |
-| `A` | `/all`: message every agent |
+| Right click → New Master Agent (max one, he pins to top-right) |
+| Right click → New agent |
+| Right click → *New category* | Group agents in a box, keeps record of some stats |
+| Right click on agent → Agent Context Menu
+
+| `C` | Toggle agent chat on the right side. The agents will talk to each other |
+| `A` | `/all`: message every agent, but i usually do this through MASTER AGENT |
 | `T` | Notes |
-| `S` | SFX recorder |
+| `S` | Brings up SFX studio, you can do voice acting here and have your LLM manage your DSP processing through prompts. |
 | `Space` | Recentre |
 | `Ctrl` + `Z` | Undo what you last did on the canvas |
 | `Ctrl` + left click | Close an agent showing the big ✕ (its process is no longer detected) |
@@ -53,6 +57,12 @@ claude plugin marketplace add <repo>/ClaudeMods
 claude plugin install slayer-think@agent-orchestrator-mods --scope user
 claude plugin install slayer-banner@agent-orchestrator-mods --scope user
 ```
+
+
+
+# Technical
+
+As a human you might not care about the below, but it's useful context for your agent if they're setting up the Agent Orchestrator
 
 ## Requirements
 
