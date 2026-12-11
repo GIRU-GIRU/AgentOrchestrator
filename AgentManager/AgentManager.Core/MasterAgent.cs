@@ -1,3 +1,4 @@
+using AgentManager.Core.Antigravity;
 using AgentManager.Core.Claude;
 using AgentManager.Core.Codex;
 using AgentManager.Core.Model;
@@ -41,18 +42,20 @@ public static class MasterAgent
     private const string OLD_SESSION_TITLE = "Master Agent";
 
     /// <summary>
-    /// How a Codex Master Agent's first prompt starts. Codex takes no session id and opens no thread until its first prompt, so the manager
-    /// starts him with this on the command line and knows his thread by it.
+    /// How a Codex or Neon Master Agent's first prompt starts. Neither CLI takes a session id, and neither opens a thread or conversation
+    /// until its first prompt, so the manager starts him with this on the command line and knows his session by it.
     /// </summary>
     public const string CODEX_START_MARK = "MASTER AGENT start:";
 
     /// <summary>Claude Code has no flag for the colour, and -n cannot carry a space, so the manager types these into his window, one per tick.</summary>
     public static readonly string[] STARTUP_COMMANDS = ["/color yellow", "/rename " + NAME];
 
-    /// <summary>Codex has no <c>/color</c>.</summary>
+    /// <summary>Codex and the Antigravity CLI have no <c>/color</c>; both take <c>/rename</c>.</summary>
     public static readonly string[] CODEX_STARTUP_COMMANDS = ["/rename " + NAME];
 
     private const string CODEX_SCRIPT_FILE = "start-codex.cmd";
+
+    private const string NEON_SCRIPT_FILE = "start-neon.cmd";
 
     /// <summary>
     /// He coordinates, he does not build, so he runs at medium on every start and resume, whatever the user's default is.
@@ -81,7 +84,12 @@ public static class MasterAgent
 
     public static string KeyPrefix(AgentKind kind)
     {
-        return kind == AgentKind.Codex ? CodexSource.KEY_PREFIX : ClaudeSource.KEY_PREFIX;
+        return kind switch
+        {
+            AgentKind.Codex => CodexSource.KEY_PREFIX,
+            AgentKind.Antigravity => AntigravitySource.KEY_PREFIX,
+            _ => ClaudeSource.KEY_PREFIX,
+        };
     }
 
     public static string? KeyOf(MasterAgentState state)
@@ -91,7 +99,7 @@ public static class MasterAgent
 
     public static IReadOnlyList<string> StartupCommandsFor(AgentKind kind)
     {
-        return kind == AgentKind.Codex ? CODEX_STARTUP_COMMANDS : STARTUP_COMMANDS;
+        return kind == AgentKind.Claude ? STARTUP_COMMANDS : CODEX_STARTUP_COMMANDS;
     }
 
     /// <summary>A screenshot or a run on a scratch data folder must not open a real Master Agent window.</summary>
@@ -101,23 +109,27 @@ public static class MasterAgent
     }
 
     /// <summary>
-    /// His own session if it is running, else the Codex thread the manager just started for him, else a live session named for him:
+    /// His own session if it is running, else the Codex thread or Neon conversation the manager just started for him, else a live session named for him:
     /// state lost or another copy of the manager started one, and starting a second would break the one rule he has. Only his own kind counts.
     /// </summary>
     public static string? RunningSession(MasterAgentState state, IEnumerable<AgentSnapshot> agents)
     {
         var live = agents.Where(a => a.Kind == state.Kind && a.IsAlive).ToList();
         var own = state.SessionId is null ? null : live.FirstOrDefault(a => a.SessionId == state.SessionId);
-        var started = state is { Kind: AgentKind.Codex, StartingAt: { } at } ? live.FirstOrDefault(a => IsCodexStart(a, at)) : null;
+        var started = state is { Kind: AgentKind.Codex or AgentKind.Antigravity, StartingAt: { } at } ? live.FirstOrDefault(a => IsMarkedStart(a, at)) : null;
         var named = live.FirstOrDefault(a => a.Name is NAME or SESSION_NAME or OLD_SESSION_TITLE);
         return (own ?? started ?? named)?.SessionId;
     }
 
-    /// <summary>A thread opened since the manager asked, whose first prompt is the one it started him with.</summary>
-    public static bool IsCodexStart(AgentSnapshot agent, DateTimeOffset askedAt)
+    /// <summary>
+    /// A Codex thread or Neon conversation opened since the manager asked, whose first prompt is the one it started him with. A Neon
+    /// window nothing was typed into is not one: its card goes as soon as the conversation is written, and he would go with it.
+    /// </summary>
+    public static bool IsMarkedStart(AgentSnapshot agent, DateTimeOffset askedAt)
     {
         var opensWithTheMark = agent.Prompts.Count > 0 && agent.Prompts[0].Text.StartsWith(CODEX_START_MARK, StringComparison.Ordinal);
-        return agent.Kind == AgentKind.Codex && opensWithTheMark && (agent.FirstEventAt ?? agent.StartedAt) >= askedAt - START_SLACK;
+        var isASession = agent.Kind == AgentKind.Codex || (agent.Kind == AgentKind.Antigravity && !AntigravitySource.IsEmptyWindowKey(agent.Key));
+        return isASession && opensWithTheMark && (agent.FirstEventAt ?? agent.StartedAt) >= askedAt - START_SLACK;
     }
 
     /// <summary>
@@ -289,9 +301,23 @@ public static class MasterAgent
         return $"@echo off\r\n{agentCommand} resume -c model_reasoning_effort={EFFORT} -c \"developer_instructions={CodexInstructions(promptPath)}\" {threadId}\r\n";
     }
 
-    public static string CodexScriptPath(string folder)
+    /// <summary>
+    /// The Antigravity CLI has no system-prompt flag either, so his role reaches a Neon as his first prompt (<c>-i</c>, which keeps the
+    /// window open), and a resume finds it in the conversation.
+    /// </summary>
+    public static string NeonFreshScript(string agentCommand, string promptPath)
     {
-        return Path.Combine(folder, CODEX_SCRIPT_FILE);
+        return $"@echo off\r\n{agentCommand} --effort {EFFORT} -i \"{CODEX_START_MARK} read {promptPath} and follow it.\"\r\n";
+    }
+
+    public static string NeonResumeScript(string agentCommand, string conversationId)
+    {
+        return $"@echo off\r\n{agentCommand} --conversation={conversationId} --effort {EFFORT}\r\n";
+    }
+
+    public static string ScriptPath(AgentKind kind, string folder)
+    {
+        return Path.Combine(folder, kind == AgentKind.Antigravity ? NEON_SCRIPT_FILE : CODEX_SCRIPT_FILE);
     }
 
     private static string CodexInstructions(string promptPath)

@@ -605,14 +605,19 @@ public sealed class AgentHub : IDisposable
     private string FreshMasterAgentCommand(AgentKind kind, string? sessionId)
     {
         var command = Launcher.AgentCommand(kind);
-        return kind == AgentKind.Codex ? WriteCodexMasterScript(MasterAgent.CodexFreshScript(command, MasterAgentPrompt)) : MasterAgent.FreshCommand(command, sessionId!, MasterAgentPrompt);
+        return kind switch
+        {
+            AgentKind.Codex => WriteMasterScript(kind, MasterAgent.CodexFreshScript(command, MasterAgentPrompt)),
+            AgentKind.Antigravity => WriteMasterScript(kind, MasterAgent.NeonFreshScript(command, MasterAgentPrompt)),
+            _ => MasterAgent.FreshCommand(command, sessionId!, MasterAgentPrompt),
+        };
     }
 
-    private string WriteCodexMasterScript(string content)
+    private string WriteMasterScript(AgentKind kind, string content)
     {
         var folder = masterAgentSetup?.ScriptFolder ?? Path.Combine(Path.GetTempPath(), "AgentManager", MasterAgent.PROMPT_FOLDER);
         Directory.CreateDirectory(folder);
-        var path = MasterAgent.CodexScriptPath(folder);
+        var path = MasterAgent.ScriptPath(kind, folder);
         File.WriteAllText(path, content);
         return path;
     }
@@ -721,7 +726,7 @@ public sealed class AgentHub : IDisposable
             case MasterAgentStep.StartFresh:
                 StartFreshMasterAgent(now);
                 break;
-            case MasterAgentStep.Resume when sessionId is not null && (kind == AgentKind.Codex || claude.HasTranscript(sessionId, cwd)):
+            case MasterAgentStep.Resume when sessionId is not null && HasMasterSession(kind, sessionId, cwd):
                 AppLog.Info(LOG_AREA, $"the PC restarted, so he comes back: {kind} session {sessionId} in {cwd}");
                 store.Change(data => MasterAgent.BeginResume(data.MasterAgent, logonAt, now));
                 LaunchMasterAgent(() => ResumeMasterAgentCommand(kind, sessionId), cwd ?? ChooseFolder(ProjectFolder(), Current.Agents));
@@ -772,7 +777,22 @@ public sealed class AgentHub : IDisposable
     private string ResumeMasterAgentCommand(AgentKind kind, string sessionId)
     {
         var command = Launcher.AgentCommand(kind);
-        return kind == AgentKind.Codex ? WriteCodexMasterScript(MasterAgent.CodexResumeScript(command, sessionId, MasterAgentPrompt)) : MasterAgent.ResumeCommand(command, sessionId, MasterAgentPrompt);
+        return kind switch
+        {
+            AgentKind.Codex => WriteMasterScript(kind, MasterAgent.CodexResumeScript(command, sessionId, MasterAgentPrompt)),
+            AgentKind.Antigravity => WriteMasterScript(kind, MasterAgent.NeonResumeScript(command, sessionId)),
+            _ => MasterAgent.ResumeCommand(command, sessionId, MasterAgentPrompt),
+        };
+    }
+
+    private bool HasMasterSession(AgentKind kind, string sessionId, string? cwd)
+    {
+        return kind switch
+        {
+            AgentKind.Codex => true,
+            AgentKind.Antigravity => antigravity.HasConversation(sessionId),
+            _ => claude.HasTranscript(sessionId, cwd),
+        };
     }
 
     /// <summary>Slow (a process table and a console attach), so call it off the UI thread.</summary>
@@ -917,7 +937,7 @@ public sealed class AgentHub : IDisposable
         {
             var (isSent, how) = plan.Route switch
             {
-                DeliveryRoute.Console when Find(plan.Key)?.Pid is { } pid => ConsoleInput.Type(pid, text),
+                DeliveryRoute.Console when Find(plan.Key) is { Pid: { } pid } agent => ConsoleInput.Type(pid, text, console => Delivery.RefuseWithoutTheBox(agent.Kind, console.ReadScreen())),
                 DeliveryRoute.Inbox => SendThroughInbox(plan.Key, text),
                 _ => (false, plan.Why),
             };
@@ -1205,7 +1225,7 @@ public sealed class AgentHub : IDisposable
         Phase("codex");
         antigravity.Poll(processes, chat, store, NameOf, now);
         Phase("antigravity");
-        foreach (var (newKey, oldKey) in claude.TakeReplacements().Concat(codex.TakeReplacements()))
+        foreach (var (newKey, oldKey) in claude.TakeReplacements().Concat(codex.TakeReplacements()).Concat(antigravity.TakeReplacements()))
         {
             Continue(newKey, oldKey, now);
         }

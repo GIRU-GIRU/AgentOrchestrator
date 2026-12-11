@@ -37,6 +37,8 @@ public static partial class Composer
 
     private static readonly char[] CLAUDE_PROMPTS = ['❯', '>', '!'];
 
+    private static readonly char[] ANTIGRAVITY_PROMPTS = ['>'];
+
     private static readonly ComposerReading NOT_SHOWING = new(ComposerState.NotShowing);
 
     public static ComposerReading Read(AgentKind kind, ConsoleScreen? screen)
@@ -48,17 +50,19 @@ public static partial class Composer
 
         return kind switch
         {
-            AgentKind.Claude => ReadClaude(screen),
+            AgentKind.Claude => ReadBetweenRules(screen, CLAUDE_PROMPTS, CLAUDE_STASH_MARK),
             AgentKind.Codex => ReadCodex(screen),
+            AgentKind.Antigravity => ReadBetweenRules(screen, ANTIGRAVITY_PROMPTS, null),
             _ => NOT_SHOWING,
         };
     }
 
     /// <summary>
-    /// The box is the rows between two rules. The upper rule may carry the session's name, and the row above it, when anything is
-    /// stashed, ends in the stash mark.
+    /// The box is the rows between two rules, its first row starting with the prompt. Claude Code's upper rule may carry the session's
+    /// name, and the row above it, when anything is stashed, ends in the stash mark. The Antigravity CLI draws the same box with a plain
+    /// <c>&gt; </c> and no stash (read off a real agy 1.5.29 window).
     /// </summary>
-    private static ComposerReading ReadClaude(ConsoleScreen screen)
+    private static ComposerReading ReadBetweenRules(ConsoleScreen screen, char[] prompts, string? stashMark)
     {
         var rows = screen.Rows;
         if (IsRule(rows[screen.CursorRow]))
@@ -78,12 +82,12 @@ public static partial class Composer
             bottom++;
         }
 
-        if (top < 0 || bottom >= rows.Count || rows[top + 1].Length == 0 || !CLAUDE_PROMPTS.Contains(rows[top + 1][0]))
+        if (top < 0 || bottom >= rows.Count || rows[top + 1].Length == 0 || !prompts.Contains(rows[top + 1][0]))
         {
             return NOT_SHOWING;
         }
 
-        var hasStash = top > 0 && rows[top - 1].Contains(CLAUDE_STASH_MARK, StringComparison.Ordinal);
+        var hasStash = stashMark is not null && top > 0 && rows[top - 1].Contains(stashMark, StringComparison.Ordinal);
         return Reading(screen, top + 1, bottom, hasStash);
     }
 
@@ -189,11 +193,6 @@ public static class AgentRename
             return new(false, "an Astra's card is named after its channel, so a new name would never show");
         }
 
-        if (agent.Kind == AgentKind.Antigravity)
-        {
-            return new(false, Delivery.NOT_FOR_NEON + ": run /rename in that window");
-        }
-
         var delivery = Delivery.Plan(agent, hasInboxOwner: false);
         if (delivery.Route == DeliveryRoute.Console)
         {
@@ -268,7 +267,7 @@ public static class AgentRename
 
         if (kind != AgentKind.Claude)
         {
-            return $"it has unsent text (\"{Short(box.Text)}\") and Codex cannot set it aside: clear it in its window first";
+            return $"it has unsent text (\"{Short(box.Text)}\") and {(kind == AgentKind.Codex ? "Codex" : "Neon")} cannot set it aside: clear it in its window first";
         }
 
         return box.HasStash

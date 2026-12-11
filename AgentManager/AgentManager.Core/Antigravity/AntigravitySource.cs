@@ -26,6 +26,14 @@ public sealed partial class AntigravitySource
 
     private const int USAGE_POINTS = 90;
 
+    private const int PROMPTS_FROM_HISTORY = 20;
+
+    /// <summary>
+    /// A prompt with nothing in a transcript after it cannot be called finished (rule 5): seen when agy refused every turn,
+    /// and what a transcript format the manager misreads would look like too, so it reads red until the user marks it read.
+    /// </summary>
+    internal const string UNANSWERED = "you to look: agy wrote no transcript for its prompt";
+
     private const int PRESENCE_MAX_BYTES = 4096;
 
     private static readonly TimeSpan DISCOVERY_PERIOD = TimeSpan.FromSeconds(20);
@@ -44,6 +52,9 @@ public sealed partial class AntigravitySource
 
     private readonly Dictionary<string, string> workspaces = [];
 
+    /// <summary>Every conversation's prompts from <c>history.jsonl</c>, kept whole: the file is read once and then followed.</summary>
+    private readonly Dictionary<string, List<(DateTimeOffset At, string Text)>> historyPrompts = [];
+
     private readonly JsonlTail? history;
 
     private DateTimeOffset nextDiscovery;
@@ -53,6 +64,16 @@ public sealed partial class AntigravitySource
     private string? loggedWindows;
 
     private string? loggedFailure;
+
+    private const string EMPTY_WINDOW_KEY = "window-";
+
+    private const string EMPTY_WINDOW_NAME = "New Neon";
+
+    private readonly HashSet<(int Pid, DateTimeOffset Start)> windowsWithAConversation = [];
+
+    private List<AgyWindow> emptyWindows = [];
+
+    private readonly List<(string NewKey, string OldKey)> replacements = [];
 
     /// <param name="appDataDir">The CLI's app data folder, or null for none (the tests, a machine without it).</param>
     public AntigravitySource(string? appDataDir)
@@ -113,10 +134,10 @@ public sealed partial class AntigravitySource
             }
         }
 
-        foreach (var gone in conversations.Values.Where(c => !File.Exists(c.Reader.Path)).ToList())
+        foreach (var gone in conversations.Values.Where(c => !File.Exists(c.Reader.Path) && (c.Database is null || !File.Exists(c.Database))).ToList())
         {
             conversations.Remove(gone.Id);
-            AppLog.Info("agent", $"antigravity {NameOf(gone)} ({gone.Id}): its transcript was deleted, so its card goes");
+            AppLog.Info("agent", $"antigravity {NameOf(gone)} ({gone.Id}): its files were deleted, so its card goes");
         }
 
         foreach (var conversation in conversations.Values)
@@ -127,7 +148,7 @@ public sealed partial class AntigravitySource
             }
 
             var written = LastWrite(conversation.Reader.Path);
-            conversation.LastWrite = written;
+            conversation.LastWrite = Max(conversation.LastWrite, written);
             foreach (var line in conversation.Reader.ReadNewLines())
             {
                 AntigravityLines.Apply(line, conversation, chat, nameOf, written);
@@ -148,13 +169,18 @@ public sealed partial class AntigravitySource
         var children = conversations.Values.Where(c => c.IsSubagent && c.ParentId is not null).ToLookup(c => c.ParentId!);
         foreach (var conversation in conversations.Values)
         {
-            var hasActivity = conversation.Tracker.LastPromptAt is not null || conversation.Tracker.TotalTokens > 0;
+            var hasActivity = conversation.Tracker.LastPromptAt is not null || conversation.Tracker.TotalTokens > 0 || conversation.HistoryPrompts.Count > 0 || conversation.IsAlive;
             if (conversation.IsSubagent || !hasActivity)
             {
                 continue;
             }
 
             yield return Snapshot(conversation, NameOf(conversation), children[conversation.Id], now);
+        }
+
+        foreach (var window in emptyWindows)
+        {
+            yield return EmptyWindowSnapshot(window);
         }
     }
 
@@ -163,13 +189,20 @@ public sealed partial class AntigravitySource
     {
         var tracker = conversation.Tracker;
         var isWorking = conversation.IsAlive && tracker.TurnOpen;
+        var history = conversation.HistoryPrompts;
+        var recorded = tracker.RecentPrompts.Count > 0 ? tracker.RecentPrompts : history.TakeLast(PROMPTS_FROM_HISTORY).Select((p, i) => new PromptLine(p.At, p.Text, history.Count - Math.Min(history.Count, PROMPTS_FROM_HISTORY) + i + 1)).ToArray();
+        var lastPromptAt = tracker.LastPromptAt ?? (history.Count > 0 ? history[^1].At : null);
+        var firstAt = conversation.BeganAt;
+        var quietSince = conversation.LastWrite > DateTimeOffset.MinValue ? conversation.LastWrite : now;
+        var opensWithInitial = conversation.InitialPrompt is { } initial && (recorded.Count == 0 || recorded[0].Number == 1 && recorded[0].Text != initial);
+        IReadOnlyList<PromptLine> prompts = opensWithInitial ? [new PromptLine(firstAt ?? quietSince, conversation.InitialPrompt!, 0), .. recorded] : recorded;
         return new AgentSnapshot
         {
             Key = KEY_PREFIX + conversation.Id,
             Kind = AgentKind.Antigravity,
             SessionId = conversation.Id,
             Name = name,
-            Title = tracker.LastPromptText ?? tracker.FirstPrompt,
+            Title = tracker.LastPromptText ?? tracker.FirstPrompt ?? (history.Count > 0 ? Json.OneLine(history[^1].Text, 120) : null),
             Cwd = tracker.Cwd,
             Model = AntigravityLines.PrettyModel(tracker.Model),
             Effort = tracker.Effort,
@@ -179,15 +212,15 @@ public sealed partial class AntigravitySource
             IsAlive = conversation.IsAlive,
             IsWorking = isWorking,
             IsProcessBusy = isWorking,
-            HasPrompt = tracker.LastPromptAt is not null,
-            WaitingFor = conversation.IsAlive && tracker.PendingQuestion ? "question" : null,
+            HasPrompt = lastPromptAt is not null,
+            WaitingFor = conversation.IsAlive && tracker.PendingQuestion ? "question" : IsPromptUnanswered(conversation) ? UNANSWERED : null,
             NeedsInputSince = tracker.PendingQuestion ? tracker.QuestionAt : tracker.TurnEndedAt,
-            StartedAt = tracker.FirstEventAt ?? now,
-            FirstEventAt = tracker.FirstEventAt,
-            LastEventAt = tracker.LastEventAt ?? now,
-            LastPromptAt = tracker.LastPromptAt,
+            StartedAt = firstAt ?? quietSince,
+            FirstEventAt = firstAt,
+            LastEventAt = tracker.LastEventAt ?? quietSince,
+            LastPromptAt = lastPromptAt,
             TurnStartedAt = tracker.TurnStartedAt,
-            Prompts = tracker.RecentPrompts,
+            Prompts = prompts,
             ListeningOn = conversation.IsAlive ? tracker.ListeningOn : null,
             IsWaitingOnBridge = isWorking && tracker.IsWaitingOnBridge,
             BridgeChannels = tracker.BridgeChannels,
@@ -206,7 +239,7 @@ public sealed partial class AntigravitySource
             PendingQuestion = conversation.IsAlive && tracker.PendingQuestion,
             AnsweredAt = tracker.AnsweredAt,
             Subagents = children
-                .Select(c => new SubagentInfo(c.Id, "agent", c.Tracker.FirstPrompt ?? "subagent",
+                .Select(c => new SubagentInfo(c.Id, AntigravityLines.PrettyModel(c.Tracker.Model) is { Length: > 0 } model ? model : "subagent", c.Name ?? c.Tracker.FirstPrompt ?? "subagent",
                     conversation.IsAlive && c.Tracker.TurnOpen && c.Tracker.LastEventAt > now - STALE_SUBAGENT,
                     c.Tracker.LastEventAt, c.Tracker.TotalTokens, c.Tracker.FirstEventAt, c.Tracker.LastText,
                     c.Tracker.CurrentTool is { } tool ? tool.Name + " " + tool.Detail : null))
@@ -220,6 +253,75 @@ public sealed partial class AntigravitySource
     public static string ResumeCommandFor(string conversationId)
     {
         return COMMAND.Value + " --conversation=" + conversationId;
+    }
+
+    internal static bool IsPromptUnanswered(AntigravityConversation conversation)
+    {
+        return conversation.IsAlive && conversation.Tracker.LastEventAt is null && conversation.HistoryPrompts.Count > 0;
+    }
+
+    /// <summary>Asked on a PC restart, which can come before the first discovery, so the disk is looked at as well.</summary>
+    public bool HasConversation(string id)
+    {
+        var key = id.ToLowerInvariant();
+        if (conversations.ContainsKey(key))
+        {
+            return true;
+        }
+
+        return root is not null && ConversationFolder().IsMatch(key)
+            && (File.Exists(Path.Combine(root, "conversations", key + ".db")) || File.Exists(Path.Combine(root, "brain", key, ".system_generated", "logs", TRANSCRIPT)));
+    }
+
+    public IReadOnlyList<(string NewKey, string OldKey)> TakeReplacements()
+    {
+        var taken = replacements.ToArray();
+        replacements.Clear();
+        return taken;
+    }
+
+    public static bool IsEmptyWindowKey(string key)
+    {
+        return key.StartsWith(KEY_PREFIX + EMPTY_WINDOW_KEY, StringComparison.Ordinal);
+    }
+
+    public static string EmptyWindowKey(AgyWindow window)
+    {
+        return $"{KEY_PREFIX}{EMPTY_WINDOW_KEY}{window.Pid}-{window.Start.UtcTicks}";
+    }
+
+    private void UpdateEmptyWindows(IReadOnlyList<AgyWindow> windows, IReadOnlyDictionary<string, AgyPlacement> placements)
+    {
+        var opened = conversations.Values.Where(c => !c.IsSubagent)
+            .Select(c => placements.GetValueOrDefault(c.Id) is { } placement ? new AgyOpened(c.Id, c.BeganAt, placement.Pid, placement.IsAlive) : new AgyOpened(c.Id, c.BeganAt, null, false))
+            .ToList();
+        var takenOver = new List<(string ConversationId, AgyWindow Window)>();
+        var next = AntigravityWindows.FindEmptyWindows(windows, opened, windowsWithAConversation, emptyWindows, takenOver);
+        foreach (var (id, window) in takenOver)
+        {
+            replacements.Add((KEY_PREFIX + id, EmptyWindowKey(window)));
+        }
+
+        emptyWindows = next;
+    }
+
+    private static AgentSnapshot EmptyWindowSnapshot(AgyWindow window)
+    {
+        var key = EmptyWindowKey(window);
+        return new AgentSnapshot
+        {
+            Key = key,
+            Kind = AgentKind.Antigravity,
+            SessionId = key[KEY_PREFIX.Length..],
+            Name = EMPTY_WINDOW_NAME,
+            Surface = Delivery.CONSOLE_SURFACE,
+            Pid = window.Pid,
+            IsAlive = true,
+            StartedAt = window.Start,
+            LastEventAt = window.Start,
+            TranscriptPath = "",
+            ResumeCommand = "",
+        };
     }
 
     public void CollectNames(IDictionary<string, string> names)
@@ -239,13 +341,8 @@ public sealed partial class AntigravitySource
     private void Discover(ManagerStore store, DateTimeOffset now)
     {
         var brain = Path.Combine(root!, "brain");
-        if (!Directory.Exists(brain))
-        {
-            return;
-        }
-
         var trackSince = now - TimeSpan.FromHours(store.Settings.HistoryHours);
-        foreach (var folder in Directory.EnumerateDirectories(brain))
+        foreach (var folder in Directory.Exists(brain) ? Directory.EnumerateDirectories(brain) : [])
         {
             var id = Path.GetFileName(folder).ToLowerInvariant();
             if (!ConversationFolder().IsMatch(id) || conversations.ContainsKey(id))
@@ -266,8 +363,63 @@ public sealed partial class AntigravitySource
                 continue;
             }
 
-            conversations[id] = new AntigravityConversation(id, transcript) { LastWrite = written };
+            conversations[id] = new AntigravityConversation(id, transcript) { LastWrite = written, FileCreatedAt = CreatedAt(transcript) };
         }
+
+        DiscoverDatabases(store, trackSince);
+    }
+
+    /// <summary>A conversation a window opened that has no transcript yet: its database, named by its id.</summary>
+    private void DiscoverDatabases(ManagerStore store, DateTimeOffset trackSince)
+    {
+        var folder = Path.Combine(root!, "conversations");
+        if (!Directory.Exists(folder))
+        {
+            return;
+        }
+
+        foreach (var database in Directory.EnumerateFiles(folder, "*.db"))
+        {
+            var id = Path.GetFileNameWithoutExtension(database).ToLowerInvariant();
+            if (!ConversationFolder().IsMatch(id))
+            {
+                continue;
+            }
+
+            var written = Max(LastWrite(database), LastWrite(database + "-wal"));
+            if (conversations.TryGetValue(id, out var known))
+            {
+                known.Database ??= database;
+                known.LastWrite = Max(known.LastWrite, written);
+                continue;
+            }
+
+            var key = KEY_PREFIX + id;
+            if (store.IsDismissed(key, written) || (written < trackSince && !store.IsKnown(key)))
+            {
+                continue;
+            }
+
+            var transcript = Path.Combine(root!, "brain", id, ".system_generated", "logs", TRANSCRIPT);
+            conversations[id] = new AntigravityConversation(id, transcript) { LastWrite = written, Database = database, FileCreatedAt = CreatedAt(database) };
+        }
+    }
+
+    private static DateTimeOffset? CreatedAt(string path)
+    {
+        try
+        {
+            return File.GetCreationTime(path);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    private static DateTimeOffset Max(DateTimeOffset a, DateTimeOffset b)
+    {
+        return a > b ? a : b;
     }
 
     /// <summary><c>history.jsonl</c>: <c>{display, timestamp, workspace, conversationId}</c> a line, appended per prompt; print-mode runs write none.</summary>
@@ -284,11 +436,22 @@ public sealed partial class AntigravitySource
             {
                 using var document = JsonDocument.Parse(line);
                 var entry = document.RootElement;
-                var id = entry.Str("conversationId") ?? entry.Str("conversation_id");
+                var id = (entry.Str("conversationId") ?? entry.Str("conversation_id"))?.ToLowerInvariant();
                 var workspace = entry.Str("workspace") ?? entry.Str("cwd");
-                if (id is not null && !string.IsNullOrWhiteSpace(workspace))
+                if (id is null)
                 {
-                    workspaces[id.ToLowerInvariant()] = FromUri(workspace);
+                    continue;
+                }
+
+                if (!string.IsNullOrWhiteSpace(workspace))
+                {
+                    workspaces[id] = FromUri(workspace);
+                }
+
+                if (entry.Str("display") is { Length: > 0 } text && entry.Str("type") != "slash_command" && HistoryTime(entry) is { } at)
+                {
+                    var prompts = historyPrompts.TryGetValue(id, out var list) ? list : historyPrompts[id] = [];
+                    prompts.Add((at, text));
                 }
             }
             catch (JsonException)
@@ -299,7 +462,23 @@ public sealed partial class AntigravitySource
         foreach (var conversation in conversations.Values)
         {
             conversation.Tracker.Cwd ??= workspaces.GetValueOrDefault(conversation.Id);
+            if (historyPrompts.TryGetValue(conversation.Id, out var prompts))
+            {
+                conversation.HistoryPrompts.Clear();
+                conversation.HistoryPrompts.AddRange(prompts);
+            }
         }
+    }
+
+    /// <summary>Unix milliseconds (what agy 1.5.29 writes) or seconds.</summary>
+    private static DateTimeOffset? HistoryTime(JsonElement entry)
+    {
+        if (!entry.TryGetProperty("timestamp", out var value) || !value.TryGetInt64(out var number))
+        {
+            return null;
+        }
+
+        return number > 100_000_000_000 ? DateTimeOffset.FromUnixTimeMilliseconds(number) : DateTimeOffset.FromUnixTimeSeconds(number);
     }
 
     private static string FromUri(string workspace)
@@ -379,14 +558,26 @@ public sealed partial class AntigravitySource
         }
 
         var placements = AntigravityWindows.Place(candidates, windows, holders, presence, now);
+        UpdateEmptyWindows(windows, placements);
+        var initialPrompts = windows.Where(w => w.InitialPrompt is not null).ToDictionary(w => w.Pid, w => w.InitialPrompt!);
         foreach (var conversation in conversations.Values)
         {
             var placement = placements.GetValueOrDefault(conversation.Id) ?? new AgyPlacement(false, null, "not written for a day");
             conversation.IsAlive = placement.IsAlive;
             conversation.Pid = placement.Pid;
+            if (placement.Pid is { } windowPid && initialPrompts.TryGetValue(windowPid, out var initial))
+            {
+                conversation.InitialPrompt = initial;
+            }
             if (placement.Pid is { } pid)
             {
                 conversation.Shell = new[] { pid }.Concat(processes.Ancestors(pid).Select(p => p.Pid)).Select(p => Launcher.ShellOf(p, processes)).FirstOrDefault(s => s is not null) ?? conversation.Shell;
+            }
+
+            if (IsPromptUnanswered(conversation) && !conversation.ReportedUnanswered)
+            {
+                conversation.ReportedUnanswered = true;
+                AppLog.Warn("agent", $"antigravity {NameOf(conversation)} ({conversation.Id}): {conversation.HistoryPrompts.Count} prompt(s) in history.jsonl and no transcript at {conversation.Reader.Path}, so its card is red");
             }
 
             var said = (placement.IsAlive ? "alive: " : "closed: ") + placement.Why;
@@ -430,7 +621,7 @@ public sealed partial class AntigravitySource
     /// <summary>The files a window showing the conversation may hold open: its transcript, its conversation database, and presence files naming it.</summary>
     private IEnumerable<string> FilesOf(string id)
     {
-        if (conversations.GetValueOrDefault(id) is { } conversation)
+        if (conversations.GetValueOrDefault(id) is { } conversation && File.Exists(conversation.Reader.Path))
         {
             yield return conversation.Reader.Path;
         }

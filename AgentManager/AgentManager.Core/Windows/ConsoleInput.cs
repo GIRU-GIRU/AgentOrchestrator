@@ -55,7 +55,8 @@ public static class ConsoleInput
     /// <summary>A process has one console at a time, so everything that attaches goes through this: the hub's thread and the UI's would detach each other.</summary>
     internal static readonly Lock GATE = new();
 
-    public static (bool IsSent, string How) Type(int pid, string text)
+    /// <param name="refuse">Read on the attached console before any key goes in; a reason stops the typing.</param>
+    public static (bool IsSent, string How) Type(int pid, string text, Func<IAgentConsole, string?>? refuse = null)
     {
         var line = string.Join(' ', text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)).Trim();
         if (line.Length == 0)
@@ -65,6 +66,11 @@ public static class ConsoleInput
 
         return Attached<(bool IsSent, string How)>(pid, console =>
         {
+            if (refuse?.Invoke(console) is { } why)
+            {
+                return (false, why);
+            }
+
             if (!console.Type(line))
             {
                 return (false, $"typing failed (error {Marshal.GetLastWin32Error()})");

@@ -26,8 +26,11 @@
     --accent: #9fb4d4;
     --claude: #d97757;
     --codex: #ededed;
-    /* Neon's (the Antigravity CLI's) maker colour is not picked yet: until then it is the text grey, no hue. */
-    --antigravity: var(--text);
+    /* Neon's (the Antigravity CLI's) maker colour is Gemini's blue-to-rose: the mark is drawn in the whole gradient (KindIcon.razor),
+       and everything that takes one solid colour (the card's tint, a box's count, the model name) its middle. */
+    --antigravity: #9177c7;
+    --antigravity-from: #4796e3;
+    --antigravity-to: #ca6673;
     --think: var(--green);
     --code: var(--pink);
     --test: var(--editor);

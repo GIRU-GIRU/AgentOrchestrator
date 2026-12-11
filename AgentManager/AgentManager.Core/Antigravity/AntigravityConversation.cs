@@ -54,6 +54,25 @@ public sealed class AntigravityConversation(string id, string transcriptPath)
 
     public DateTimeOffset LastWrite { get; set; }
 
+    /// <summary>
+    /// Its conversation database, when it was found by that: an interactive window writes it (and its presence lock and annotation) at its
+    /// first prompt or command, before any transcript exists (seen on agy 1.5.29).
+    /// </summary>
+    public string? Database { get; set; }
+
+    /// <summary>When its first file was made: its start when nothing it holds has a time (a window that has only run <c>/rename</c>).</summary>
+    public DateTimeOffset? FileCreatedAt { get; set; }
+
+    public DateTimeOffset? BeganAt => Tracker.FirstEventAt ?? (HistoryPrompts.Count > 0 ? HistoryPrompts[0].At : FileCreatedAt);
+
+    /// <summary>What the window showing it was opened with (<see cref="AgyWindow.InitialPrompt"/>): its first prompt, whether or not agy recorded it.</summary>
+    public string? InitialPrompt { get; set; }
+
+    public bool ReportedUnanswered { get; set; }
+
+    /// <summary>Its prompts as <c>history.jsonl</c> recorded them, slash commands left out: the card's prompts until its transcript has any.</summary>
+    public List<(DateTimeOffset At, string Text)> HistoryPrompts { get; } = [];
+
     /// <summary>Lines read and lines that were a step, for the log: a real transcript read as nothing would otherwise be a card that never shows.</summary>
     public int LinesRead { get; set; }
 

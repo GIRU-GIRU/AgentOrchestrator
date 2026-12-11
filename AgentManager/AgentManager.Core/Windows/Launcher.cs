@@ -49,6 +49,19 @@ public static class Launcher
         return isAgentName && !isConfigured;
     }
 
+    /// <summary>Whether the agent's CLI is on PATH or at its known install location (a bare name otherwise: <see cref="AgentCommand"/> falls back to it).</summary>
+    public static bool IsInstalled(Model.AgentKind kind)
+    {
+        var command = AgentCommand(kind);
+        return command.StartsWith('"') || command.Contains(Path.DirectorySeparatorChar) || IsOnPath(command);
+    }
+
+    private static bool IsOnPath(string name)
+    {
+        return (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Any(dir => File.Exists(Path.Combine(dir.Trim(), name + ".exe")) || File.Exists(Path.Combine(dir.Trim(), name + ".cmd")));
+    }
+
     /// <summary>The command that starts an agent: its name when it is on PATH, else the known install location.</summary>
     public static string AgentCommand(Model.AgentKind kind)
     {
@@ -58,9 +71,7 @@ public static class Launcher
             Model.AgentKind.Antigravity => "agy",
             _ => "codex",
         };
-        var onPath = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)
-            .Any(dir => File.Exists(Path.Combine(dir.Trim(), name + ".exe")) || File.Exists(Path.Combine(dir.Trim(), name + ".cmd")));
-        if (onPath)
+        if (IsOnPath(name))
         {
             return name;
         }

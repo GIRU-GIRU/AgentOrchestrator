@@ -95,6 +95,8 @@ public partial class App : Application
         var window = new MainWindow(services, ScreenshotRequest.From(e.Args));
         window.Background = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(skin.Ground));
         MainWindow = window;
+        SkinIcon.MayPointShortcuts = mayActForUser;
+        SkinIcon.Apply(skin);
         window.Show();
     }
 

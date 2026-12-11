@@ -255,6 +255,133 @@ public sealed class AntigravityTests : IDisposable
         Assert.Equal("agy:" + OTHER_ID, Assert.Single(source.Snapshots(DateTimeOffset.Now)).Key);
     }
 
+    [Fact]
+    public void ASubagentConversationIsATabOnItsParentsCardNotACard()
+    {
+        var folder = Path.Combine(dir, "agy");
+        void Write(string id, string content)
+        {
+            var logs = Path.Combine(folder, "brain", id, ".system_generated", "logs");
+            Directory.CreateDirectory(logs);
+            File.WriteAllText(Path.Combine(logs, "transcript.jsonl"), content);
+        }
+
+        Write(ID, Fixture("finished.jsonl"));
+        Write(OTHER_ID, $$"""
+            {"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"sender={{ID}}"}
+            {"step_index":1,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>List every refusal in Delivery.cs.</USER_REQUEST>"}
+            {"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","input_tokens":900,"output_tokens":100,"content":"Three refusals."}
+
+            """);
+        var source = new AntigravitySource(folder);
+        source.Poll(ProcessTable.Empty, new ChatLog(), ManagerStore.InMemory(), key => key, DateTimeOffset.Now);
+
+        var card = Assert.Single(source.Snapshots(DateTimeOffset.Now));
+        Assert.Equal("agy:" + ID, card.Key);
+        var tab = Assert.Single(card.Subagents);
+        Assert.Equal("List every refusal in Delivery.cs.", tab.Description);
+        Assert.Equal("Three refusals.", tab.LastText);
+        Assert.Equal(1000, tab.Tokens);
+        Assert.Equal(1000, card.SubagentTokens);
+    }
+
+    [Theory]
+    [InlineData("C:\\agy\\agy.exe --effort medium -i \"probe interactive prompt\"", "probe interactive prompt")]
+    [InlineData("agy --prompt-interactive=hello", "hello")]
+    [InlineData("agy -i \"say \\\"hi\\\" back\"", "say \"hi\" back")]
+    [InlineData("agy --effort medium", null)]
+    [InlineData("agy -it", null)]
+    public void AWindowsOpeningPromptIsReadFromItsCommandLine(string commandLine, string? prompt)
+    {
+        Assert.Equal(prompt, AntigravityWindows.InitialPromptOf(commandLine));
+    }
+
+    [Fact]
+    public void APromptAgyWroteNoTranscriptForIsRedNeverFinished()
+    {
+        var conversation = new AntigravityConversation(ID, Path.Combine(dir, "missing.jsonl")) { IsAlive = true, Pid = 100, LastWrite = AFTER };
+        conversation.HistoryPrompts.Add((AFTER, "hello"));
+
+        var verdict = StateClassifier.Classify(AntigravitySource.Snapshot(conversation, "neon", [], AFTER.AddMinutes(1)), null);
+
+        Assert.Equal(AgentState.NeedsInput, verdict.State);
+        Assert.Contains("no transcript", verdict.Reason);
+        Assert.Equal(AgentState.Idle, StateClassifier.Classify(AntigravitySource.Snapshot(conversation, "neon", [], AFTER.AddMinutes(1)), AFTER.AddMinutes(2)).State);
+        conversation.HistoryPrompts.Clear();
+        Assert.Equal(AgentState.Idle, StateClassifier.Classify(AntigravitySource.Snapshot(conversation, "neon", [], AFTER.AddMinutes(1)), null).State);
+    }
+
+    [Fact]
+    public void AWindowThatOnlyRanACommandIsTakenOverByItsConversation()
+    {
+        var start = AFTER.AddMinutes(-1);
+        var window = new AgyWindow(100, null, start);
+        var renamed = new AntigravityConversation(ID, Path.Combine(dir, "missing.jsonl")) { FileCreatedAt = start.AddSeconds(5) };
+        var takenOver = new List<(string ConversationId, AgyWindow Window)>();
+
+        Assert.Equal(start.AddSeconds(5), renamed.BeganAt);
+        AntigravityWindows.FindEmptyWindows([window], [new AgyOpened(ID, renamed.BeganAt, 100, true)], new HashSet<(int Pid, DateTimeOffset Start)>(), [window], takenOver);
+
+        Assert.Equal((ID, window), Assert.Single(takenOver));
+    }
+
+    [Fact]
+    public void AConversationOnAWindowOpenedWithAPromptStartsWithThatPrompt()
+    {
+        var conversation = new AntigravityConversation(ID, Path.Combine(dir, "missing.jsonl")) { InitialPrompt = "MASTER AGENT start: read it", IsAlive = true, Pid = 100 };
+        conversation.HistoryPrompts.Add((AFTER, "test"));
+
+        var card = AntigravitySource.Snapshot(conversation, "neon", [], AFTER);
+
+        Assert.Equal(["MASTER AGENT start: read it", "test"], card.Prompts.Select(p => p.Text));
+        Assert.Equal([0, 1], card.Prompts.Select(p => p.Number));
+        Assert.Equal("test", card.Title);
+    }
+
+    [Fact]
+    public void AConversationAWindowOpenedBeforeAnyTranscriptIsACardFromItsDatabaseHistoryAndName()
+    {
+        var folder = Path.Combine(dir, "agy");
+        Directory.CreateDirectory(Path.Combine(folder, "conversations"));
+        Directory.CreateDirectory(Path.Combine(folder, "annotations"));
+        File.WriteAllBytes(Path.Combine(folder, "conversations", ID + ".db"), [0]);
+        File.WriteAllText(Path.Combine(folder, "annotations", ID + ".pbtxt"), "title:\"Probe Rename\"");
+        File.WriteAllText(Path.Combine(folder, "history.jsonl"), $$"""
+            {"display":"/rename Probe Rename","timestamp":1800000000000,"workspace":"C:\\work","conversationId":"{{ID}}","type":"slash_command"}
+            {"display":"hello from agent manager","timestamp":1800000204000,"workspace":"C:\\work","conversationId":"{{ID}}"}
+
+            """);
+        var source = new AntigravitySource(folder);
+        source.Poll(ProcessTable.Empty, new ChatLog(), ManagerStore.InMemory(), key => key, DateTimeOffset.Now);
+
+        var card = Assert.Single(source.Snapshots(DateTimeOffset.Now));
+        Assert.Equal(("Probe Rename", "C:\\work", "hello from agent manager"), (card.Name, card.Cwd, card.Title));
+        Assert.Equal(["hello from agent manager"], card.Prompts.Select(p => p.Text));
+        Assert.True(source.HasConversation(ID.ToUpperInvariant()));
+
+        File.Delete(Path.Combine(folder, "conversations", ID + ".db"));
+        source.Poll(ProcessTable.Empty, new ChatLog(), ManagerStore.InMemory(), key => key, DateTimeOffset.Now);
+        Assert.Empty(source.Snapshots(DateTimeOffset.Now));
+    }
+
+    [Theory]
+    [InlineData("C:\\Users\\me\\AppData\\Local\\agy\\bin\\agy.exe", true)]
+    [InlineData("\"C:\\Program Files\\agy\\agy.exe\" --effort medium -i \"MASTER AGENT start: read it\"", true)]
+    [InlineData("agy --prompt-interactive \"hi\"", true)]
+    [InlineData("agy --conversation=" + ID, true)]
+    [InlineData("agy usage --json", false)]
+    [InlineData("\"C:\\Program Files\\agy\\agy.exe\" acp", false)]
+    [InlineData("agy conversations list", false)]
+    [InlineData("agy login --status", false)]
+    [InlineData("agy -p \"one shot\"", false)]
+    [InlineData("agy --print=hello", false)]
+    [InlineData("agy --prompt hello", false)]
+    [InlineData("agy --help", false)]
+    public void OnlyASessionWindowIsAWindow(string commandLine, bool isInteractive)
+    {
+        Assert.Equal(isInteractive, AntigravityWindows.IsInteractive(commandLine));
+    }
+
     [Theory]
     [InlineData("agy --server", true)]
     [InlineData("\"C:\\agy\\agy.exe\" --server --port=4100", true)]
@@ -270,7 +397,9 @@ public sealed class AntigravityTests : IDisposable
     [Theory]
     [InlineData("agy.exe --conversation=" + ID, ID)]
     [InlineData("\"C:\\Users\\me\\AppData\\Local\\agy\\bin\\agy.exe\" --conversation " + ID, ID)]
-    [InlineData("agy -c " + ID, ID)]
+    [InlineData("agy -r " + ID, ID)]
+    [InlineData("agy --resume=" + ID, ID)]
+    [InlineData("agy -c " + ID, null)]
     [InlineData("agy --continue", null)]
     [InlineData("agy --server", null)]
     [InlineData("agy --cwd=" + ID, null)]
@@ -330,6 +459,37 @@ public sealed class AntigravityTests : IDisposable
     }
 
     [Fact]
+    public void AWindowNothingWasTypedIntoIsAnEmptyCardUntilItsConversationTakesItsPlace()
+    {
+        var start = AFTER.AddMinutes(-10);
+        var window = new AgyWindow(100, null, start);
+        var had = new HashSet<(int Pid, DateTimeOffset Start)>();
+        var takenOver = new List<(string ConversationId, AgyWindow Window)>();
+        var older = new AgyOpened(OTHER_ID, start.AddHours(-1), null, true);
+
+        var empty = AntigravityWindows.FindEmptyWindows([window], [older], had, [], takenOver);
+        Assert.Equal([window], empty);
+
+        var mine = new AgyOpened(ID, start.AddMinutes(1), null, true);
+        Assert.Empty(AntigravityWindows.FindEmptyWindows([window], [older, mine], had, empty, takenOver));
+        Assert.Empty(takenOver);
+
+        var placed = mine with { Pid = 100 };
+        Assert.Empty(AntigravityWindows.FindEmptyWindows([window], [older, placed], had, empty, takenOver));
+        Assert.Equal((ID, window), Assert.Single(takenOver));
+
+        Assert.Empty(AntigravityWindows.FindEmptyWindows([window], [older, placed with { IsAlive = false }], had, [], []));
+    }
+
+    [Fact]
+    public void AWindowThatResumesAConversationIsNeverEmpty()
+    {
+        var window = new AgyWindow(100, ID, AFTER.AddMinutes(-1));
+
+        Assert.Empty(AntigravityWindows.FindEmptyWindows([window], [], new HashSet<(int Pid, DateTimeOffset Start)>(), [], []));
+    }
+
+    [Fact]
     public void APresenceFileGivesItsConversationAndPid()
     {
         Assert.Equal((ID, 4242), AntigravityWindows.ReadPresence(ID + ".json", """{"pid":4242}"""));
@@ -345,13 +505,45 @@ public sealed class AntigravityTests : IDisposable
         Assert.Null(AntigravitySource.ReadAnnotationName("starred: true\n"));
     }
 
+    private const string RULE = "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────";
+
+    /// <summary>The bottom of a real agy 1.5.29 window (read off its console), its box holding <paramref name="box"/>.</summary>
+    private static ConsoleScreen AgyScreen(string box, int caret)
+    {
+        string[] rows =
+        [
+            "      ▄▀▀▄        Antigravity CLI 1.5.29",
+            "     Type a message, or / for commands.",
+            "",
+            " ┃ Auto is now the default agent mode",
+            " ┃ Press Shift+Tab to switch agent modes, or change Agent Mode in /config.",
+            " ┃ esc to dismiss",
+            RULE,
+            "> " + box,
+            RULE,
+            "? for shortcuts                                                                          auto · Gemini 9 Neon · high",
+        ];
+        return new ConsoleScreen(rows, caret, 7);
+    }
+
     [Fact]
-    public void NothingIsTypedIntoANeonWindow()
+    public void ANeonBoxReadsLikeTheRealWindow()
+    {
+        Assert.Equal(ComposerState.Empty, Composer.Read(AgentKind.Antigravity, AgyScreen("", 2)).State);
+        var draft = Composer.Read(AgentKind.Antigravity, AgyScreen("hello neon draft", 18));
+        Assert.Equal((ComposerState.Draft, "hello neon draft", false), (draft.State, draft.Text, draft.HasStash));
+        Assert.Equal("/rename Scratch Neon", Composer.Read(AgentKind.Antigravity, AgyScreen("/rename Scratch Neon", 22)).Text);
+        Assert.Equal(ComposerState.NotShowing, Composer.Read(AgentKind.Antigravity, new ConsoleScreen(["> hello", ""], 7, 0)).State);
+        Assert.Equal(ComposerState.NotShowing, Composer.Read(AgentKind.Antigravity, new ConsoleScreen([RULE, "❯ hello", RULE], 7, 1)).State);
+    }
+
+    [Fact]
+    public void ANeonWindowIsSentToAndRenamedThroughItsConsole()
     {
         var card = Card(Replay("finished.jsonl")) with { Pid = 100 };
 
-        Assert.Equal(DeliveryRoute.Skip, Delivery.Plan(card, false).Route);
-        Assert.False(AgentRename.Plan(card).CanType);
-        Assert.Equal(ComposerState.NotShowing, Composer.Read(AgentKind.Antigravity, new ConsoleScreen(["> hello", ""], 7, 0)).State);
+        Assert.Equal(DeliveryRoute.Console, Delivery.Plan(card, false).Route);
+        Assert.True(AgentRename.Plan(card).CanType);
+        Assert.Contains("Neon cannot set it aside", AgentRename.Blocker(AgentKind.Antigravity, Composer.Read(AgentKind.Antigravity, AgyScreen("half a thought", 16))));
     }
 }

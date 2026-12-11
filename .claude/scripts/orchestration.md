@@ -57,7 +57,7 @@ Any lane grant covers every lane command; a `Test` grant covers only test proces
 **Multi-step work:**
 
 1. Prepare everything first (*Spending less lane time*).
-2. `orch.cmd acquire --kind PIE --purpose "Claude: menu fix: verify the pause menu" --minutes 10 --wait 540`.
+2. `orch.cmd acquire --kind PIE --purpose "menu fix: verify the pause menu" --minutes 10 --wait 540`.
 3. On exit 3, run `orch.cmd acquire --id <id> --until-granted` in the background and do other work; it wakes you once. A foreground `acquire --id <id> --wait 540` also keeps your place and returns early (exit 3) when a message arrives: run it again.
 4. Do the whole job yourself, then `orch.cmd finish --id <id> --evidence "PIE stopped, nothing in flight"`.
 

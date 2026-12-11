@@ -1,4 +1,5 @@
 using AgentManager.Core;
+using AgentManager.Core.Antigravity;
 using AgentManager.Core.Model;
 using AgentManager.Core.State;
 
@@ -501,6 +502,38 @@ public sealed class MasterAgentTests
         Assert.Equal(MasterAgentStep.None, MasterAgent.Next(state, running, LOGON, NOW.AddSeconds(5)));
         Assert.Equal("codex:his", MasterAgent.KeyOf(state));
         Assert.Null(state.StartingAt);
+    }
+
+    [Fact]
+    public void ANeonMasterAgentIsTheConversationThatOpensWithTheStartPromptNeverItsEmptyWindow()
+    {
+        var state = new MasterAgentState();
+        MasterAgent.BeginFresh(state, AgentKind.Antigravity, null, "C:/MyProject", LOGON, NOW);
+        static AgentSnapshot Neon(AgentSnapshot thread) => thread with { Kind = AgentKind.Antigravity, Key = "agy:" + thread.SessionId };
+        var window = Neon(CodexThread("window-300-1", MasterAgent.CODEX_START_MARK + " read it", NOW.AddSeconds(2)));
+        var codex = CodexThread("c", MasterAgent.CODEX_START_MARK + " read it", NOW.AddSeconds(3));
+        var his = Neon(CodexThread("00000000-0000-7000-8000-000000000001", MasterAgent.CODEX_START_MARK + " read it", NOW.AddSeconds(4)));
+
+        Assert.Null(MasterAgent.RunningSession(state, [window, codex]));
+        var running = MasterAgent.RunningSession(state, [window, codex, his]);
+
+        Assert.Equal(his.SessionId, running);
+        Assert.Equal(MasterAgentStep.None, MasterAgent.Next(state, running, LOGON, NOW.AddSeconds(5)));
+        Assert.Equal("agy:" + his.SessionId, MasterAgent.KeyOf(state));
+        Assert.Equal(["/rename " + MasterAgent.NAME], MasterAgent.StartupCommandsFor(AgentKind.Antigravity));
+    }
+
+    [Fact]
+    public void ANeonWindowCarriesHisRoleAsItsFirstPromptAndResumesByConversation()
+    {
+        var script = MasterAgent.NeonFreshScript("agy", "C:/App/master-agent-prompt.md");
+        var resume = MasterAgent.NeonResumeScript("agy", "00000000-0000-7000-8000-000000000001");
+
+        Assert.Equal("@echo off\r\nagy --effort medium -i \"" + MasterAgent.CODEX_START_MARK + " read C:/App/master-agent-prompt.md and follow it.\"\r\n", script);
+        Assert.Equal(MasterAgent.CODEX_START_MARK + " read C:/App/master-agent-prompt.md and follow it.", AntigravityWindows.InitialPromptOf(script.Split("\r\n")[1]));
+        Assert.Equal("00000000-0000-7000-8000-000000000001", AntigravityWindows.ConversationOf(resume));
+        Assert.EndsWith("start-neon.cmd", MasterAgent.ScriptPath(AgentKind.Antigravity, "C:/x"));
+        Assert.EndsWith("start-codex.cmd", MasterAgent.ScriptPath(AgentKind.Codex, "C:/x"));
     }
 
     [Fact]

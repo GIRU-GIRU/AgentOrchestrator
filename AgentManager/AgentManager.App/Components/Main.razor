@@ -186,12 +186,18 @@
             <button class="menu-item" disabled="@(!Hub.CanStartMasterAgent)" @onclick="() => StartMasterAgent(AgentKind.Codex)">
                 <span class="caret">▸</span><MasterIcon /><span class="label master-label">New @MasterAgent.NAME</span><span class="master-kind"><KindIcon Kind="AgentKind.Codex" />Codex</span>
             </button>
+            <button class="menu-item" disabled="@(!Hub.CanStartMasterAgent || !isNeonInstalled)" title="@(isNeonInstalled ? "" : "agy is not installed")" @onclick="() => StartMasterAgent(AgentKind.Antigravity)">
+                <span class="caret">▸</span><MasterIcon /><span class="label master-label">New @MasterAgent.NAME</span><span class="master-kind"><KindIcon Kind="AgentKind.Antigravity" />Neon</span>
+            </button>
             <div class="menu-sep"></div>
             <button class="menu-item" @onclick="() => Launch(AgentKind.Claude, folder)">
                 <span class="caret">▸</span><KindIcon Kind="AgentKind.Claude" /><span class="label">New Claude</span>
             </button>
             <button class="menu-item" @onclick="() => Launch(AgentKind.Codex, folder)">
                 <span class="caret">▸</span><KindIcon Kind="AgentKind.Codex" /><span class="label">New Codex</span>
+            </button>
+            <button class="menu-item" disabled="@(!isNeonInstalled)" title="@(isNeonInstalled ? "" : "agy is not installed: irm https://antigravity.google/cli/install.ps1 | iex")" @onclick="() => Launch(AgentKind.Antigravity, folder)">
+                <span class="caret">▸</span><KindIcon Kind="AgentKind.Antigravity" /><span class="label">New Neon</span>
             </button>
             <div class="menu-sep"></div>
             <button class="menu-item" @onclick="AddCategory">
@@ -210,6 +216,9 @@
             </button>
             <button class="menu-item" @onclick="() => Launch(AgentKind.Codex, folder)">
                 <span class="caret">▸</span><KindIcon Kind="AgentKind.Codex" /><span class="label">New Codex here</span>
+            </button>
+            <button class="menu-item" disabled="@(!isNeonInstalled)" title="@(isNeonInstalled ? "" : "agy is not installed: irm https://antigravity.google/cli/install.ps1 | iex")" @onclick="() => Launch(AgentKind.Antigravity, folder)">
+                <span class="caret">▸</span><KindIcon Kind="AgentKind.Antigravity" /><span class="label">New Neon here</span>
             </button>
             <div class="menu-sep"></div>
             <button class="menu-item" @onclick="() => StartCategoryRename(menuCategory.Id)">
@@ -485,6 +494,9 @@
     private string? sendOnly;
 
     private (double X, double Y)? newMenu;
+
+    /// <summary>Looked up when a menu opens, not on every render: it scans PATH.</summary>
+    private bool isNeonInstalled;
 
     private (double X, double Y)? skinMenu;
 
@@ -887,6 +899,7 @@
         subPop = null;
         pickMenu = null;
         menuWorld = await WorldAt(request.Args.ClientX, request.Args.ClientY);
+        isNeonInstalled = AgentManager.Core.Windows.Launcher.IsInstalled(AgentKind.Antigravity);
         categoryMenu = (request.Id, request.Args.ClientX, request.Args.ClientY);
         StateHasChanged();
     }
@@ -1091,6 +1104,7 @@
         categoryMenu = null;
         pickMenu = null;
         menuWorld = await WorldAt(args.ClientX, args.ClientY);
+        isNeonInstalled = AgentManager.Core.Windows.Launcher.IsInstalled(AgentKind.Antigravity);
         newMenu = (args.ClientX, args.ClientY);
         StateHasChanged();
     }
@@ -1118,7 +1132,7 @@
         {
             if (Hub.StartNewMasterAgent(kind, DateTimeOffset.Now))
             {
-                Notify($"▣ {MasterAgent.NAME} ONLINE · {kind}", "ok");
+                Notify($"▣ {MasterAgent.NAME} ONLINE · {KindIcon.Label(kind)}", "ok");
             }
         }
         catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -1136,8 +1150,7 @@
             items.Add(new MenuItem(MenuAction.Raise, "Raise its window", "enter"));
         }
 
-        var canType = agent.Kind != AgentKind.Antigravity;
-        if (canType && agent.IsAlive && !agent.IsMasterAgent && !AgentManager.Core.Transcripts.BridgeRules.IsAstraTitle(agent.Name))
+        if (agent.IsAlive && !agent.IsMasterAgent && !AgentManager.Core.Transcripts.BridgeRules.IsAstraTitle(agent.Name))
         {
             items.Add(new MenuItem(MenuAction.Rename, "Rename window (/rename)", "f2"));
         }
@@ -1158,7 +1171,7 @@
 
         var pinLabel = agent.IsMasterAgent ? (agent.Pinned ? "Unpin (onto the canvas)" : "Pin (dock top left)") : agent.Pinned ? "Unpin" : "Pin to the top";
         items.Add(new MenuItem(MenuAction.Pin, pinLabel, "p"));
-        if (canType && agent.IsAlive)
+        if (agent.IsAlive)
         {
             items.Add(new MenuItem(MenuAction.SendMessage, "Send a message…", ""));
         }
@@ -1365,6 +1378,7 @@
         skinMenu = null;
         AgentManager.Core.Diagnostics.AppLog.Info("ui", "skin: " + id);
         Hub.ChangeSettings(s => s.Skin = Skins.Of(id).Id);
+        SkinIcon.Apply(Skins.Of(id));
     }
 
     /// <summary>

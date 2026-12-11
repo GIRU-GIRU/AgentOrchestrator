@@ -36,18 +36,18 @@ MASTER AGENT's card adds an electric border and a chip to his state. A card is t
 
 ## Using it
 
-- **Canvas.** Drag a card to move it, drag empty space (or the middle button) to pan, wheel to zoom, Space to fit. Cards stay where you put them. Right-click empty space for *New MASTER AGENT* (Claude or Codex), *New Claude*, *New Codex* (a terminal in the orchestrator's project, so it gets the project's hooks and skills), or a category box, which carries its cards when dragged and counts their agents and tokens.
+- **Canvas.** Drag a card to move it, drag empty space (or the middle button) to pan, wheel to zoom, Space to fit. Cards stay where you put them. Right-click empty space for *New MASTER AGENT* (Claude, Codex or Neon), *New Claude*, *New Codex*, *New Neon* (a terminal in the orchestrator's project, so it gets the project's hooks and skills), or a category box, which carries its cards when dragged and counts their agents and tokens.
 - **Cards.** Click raises the agent's own window. Right-click for details, mark read, resume, rename, pin, send, its messages, copy commands or ids, its folder and transcript, hide, close.
 - **Chat (c).** Every message agents send each other, once: Claude `SendMessage`, subagent hand-backs, Codex agent calls, the orchestrator inbox. Hover a name for the first prompts of that session.
 - **Bridges.** An agent on a bridge channel shows one line on its card's bottom border (`⇄ Astra · api-docs · 3 msgs · 2m ago`), and two cards on one channel are joined by a trace, while another agent is on the channel and it is in use.
-- **Send (a)** types a message into each chosen agent's own console as your prompt, skipping agents with a dialog open; a Claude with no console gets it through the orchestrator inbox. **Rename (F2)** types `/rename <name>` the same way, setting a Claude draft aside first and refusing over a Codex draft.
+- **Send (a)** types a message into each chosen agent's own console as your prompt, skipping agents with a dialog open; a Claude with no console gets it through the orchestrator inbox. **Rename (F2)** types `/rename <name>` the same way, setting a Claude draft aside first and refusing over a Codex or Neon draft.
 - **Close window** (the last, red menu item; a second click confirms on a running agent) closes the agent's window and the card with it; double-click a finished card for an ✕ that does the same; Ctrl+click closes a finished agent or clears a closed card.
 - **Selecting several cards.** Shift+drag or Shift+click picks cards, Esc or a click on empty canvas clears it. Drag one to move them all, Del or right click → *Close N windows* closes them (it asks first). MASTER AGENT is never closed this way.
 - **Ctrl+Z** undoes your last canvas edit (a move, a box change, a pin, a hidden card, a closed agent comes back as a closed card), Ctrl+Y redoes it. It never starts or closes an agent.
 - **Restore.** The first time it opens after a restart or sign-out, it offers the agent windows of the last Windows session, each resumed in its own terminal.
 - **MASTER AGENT** is started by the manager in the orchestrator's project. Closing his window removes him, across restarts of the manager, until *New MASTER AGENT*; a PC restart resumes him. There is one at a time. Pinned, he is docked top left, clear of pan and zoom. His job is the `master-agent` skill.
 - **Builds and the editor.** A bar under the header shows any running build's progress, and BUILD FAILED with the first error. The editor button opens the project's editor through the orchestrator, or says who has the lane.
-- **Skins.** The *skin* button changes the look. Medieval Retro is the default, Standard is the old plain look. Card colours stay the same in both.
+- **Skins.** The *skin* button changes the look. Medieval Retro is the default, Standard is the old plain look. Card colours stay the same in both. In Medieval Retro the window, taskbar and shortcut icon is the horned helmet.
 - **Stats** count from the last reset (the `stats` button keeps past stretches). **Notes (t)** are `.md` files with snapshots and a trash. **Sounds** (♪) play when an agent starts waiting on you or finishes.
 
 Keys: arrows select, Enter raises, `z` details, `m` mark read, `F2` rename, `r` resume a closed one, `p` pin, Del hide or close (with cards selected, close them), Shift+drag or Shift+click select several, Ctrl+Z undo a canvas edit, Ctrl+Y or Ctrl+Shift+Z redo it, `a` send to agents, `c` chat, `t` notes, `s` SFX recorder, `/` filter, Space fit, Esc close panels.
@@ -76,7 +76,7 @@ Republish it only when no agent is using it, a running agent keeps the exe open.
 | `~/.claude/sessions/<pid>.json` | running Claude sessions: name, busy / idle / waiting, folder |
 | `~/.claude/projects/<project>/<session>.jsonl`, `<session>/subagents/` | what a Claude session did, sent and received |
 | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`, `~/.codex/session_index.jsonl` | Codex threads, timings, questions, agent calls, names |
-| `~/.gemini/antigravity-cli/` (`ANTIGRAVITY_APP_DATA_DIR` moves it): `brain/<id>/.system_generated/logs/transcript.jsonl`, `history.jsonl`, `annotations/<id>.pbtxt`, `presence/` | Neon conversations: prompts, steps, tools, tokens, questions and approvals, subagent messages; the folder each started in; a `/rename` name; which `agy` window shows one. Read only for now, no Send or Rename |
+| `~/.gemini/antigravity-cli/` (`ANTIGRAVITY_APP_DATA_DIR` moves it): `brain/<id>/.system_generated/logs/transcript.jsonl`, `history.jsonl`, `annotations/<id>.pbtxt`, `conversations/<id>.db`, `presence/` | Neon conversations: prompts, steps, tools, tokens, questions and approvals, subagent messages; the folder each started in; a `/rename` name; which `agy` window shows one |
 | Codex processes and consoles | which window shows which thread (inferred: Codex's daemon holds every thread) |
 | `<project>/Saved/Orchestration/orch-status.json`, `orch.db` (read-only) | lane, queue, hold, tasks, bridge channels, inbox, grant history |
 | the microphone you pick (only while the SFX recorder is open) | the recorder's takes |

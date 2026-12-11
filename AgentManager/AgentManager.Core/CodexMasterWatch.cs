@@ -7,8 +7,8 @@ using AgentManager.Core.Windows;
 namespace AgentManager.Core;
 
 /// <summary>
-/// A Codex cannot be woken by a background shell ending, which is how a Claude Master Agent runs his watcher (the master-agent skill).
-/// So when the Master Agent is a Codex the manager runs <see cref="WATCHER"/> for him, restarts it each time it exits, and types what it
+/// A Codex or a Neon cannot be woken by a background shell ending, which is how a Claude Master Agent runs his watcher (the master-agent skill).
+/// So when the Master Agent is a Codex or a Neon the manager runs <see cref="WATCHER"/> for him, restarts it each time it exits, and types what it
 /// printed into his window once he is at his prompt with an empty box. A Claude Master Agent is left to run his own.
 /// </summary>
 public sealed class CodexMasterWatch(string wakeFolder) : IDisposable
@@ -46,9 +46,9 @@ public sealed class CodexMasterWatch(string wakeFolder) : IDisposable
 
     public void Tick(AgentSnapshot? master, string? project, DateTimeOffset now)
     {
-        if (master is not { Kind: AgentKind.Codex, IsAlive: true } || project is null)
+        if (master is not { Kind: AgentKind.Codex or AgentKind.Antigravity, IsAlive: true } || project is null)
         {
-            Stop("the Master Agent is not a running Codex");
+            Stop("the Master Agent is not a running Codex or Neon");
             pending.Clear();
             return;
         }
@@ -220,7 +220,7 @@ public sealed class CodexMasterWatch(string wakeFolder) : IDisposable
         }
 
         var line = WakeLine(wakes);
-        var (isSent, how) = ConsoleInput.Attached(master.Pid!.Value, console => PromptTyping.TypeIfEmpty(AgentKind.Codex, line, console, Thread.Sleep), why => (false, why));
+        var (isSent, how) = ConsoleInput.Attached(master.Pid!.Value, console => PromptTyping.TypeIfEmpty(master.Kind, line, console, Thread.Sleep), why => (false, why));
         if (isSent)
         {
             AppLog.Info(LOG_AREA, $"typed the watcher's wake into his window ({wakes.Count} run(s))");
