@@ -217,7 +217,7 @@ void FOrchestratorStatus::SetStopAgentPieOnTake(bool bValue)
 
 FString FOrchestratorStatus::GetStateDir() const
 {
-	// orch.py honours the same override, so tests and odd setups stay in step.
+	// orch.exe honours the same override, so tests and odd setups stay in step.
 	FString Override = FPlatformMisc::GetEnvironmentVariable(TEXT("ORCH_STATE"));
 	return Override.IsEmpty() ? FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Orchestration")) : Override;
 }

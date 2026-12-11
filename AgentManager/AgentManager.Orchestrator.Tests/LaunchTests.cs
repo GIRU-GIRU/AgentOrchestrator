@@ -6,7 +6,8 @@ namespace AgentManager.Orchestrator.Tests;
 /// <summary>
 /// What the orchestrator starts on its own: the background daemon (ensure_daemon, orch.py 1401-1418) and the headless relaunch
 /// of a session that died mid-task (resurrect and running_sessions, 1218-1283). Arguments, working folder, creation flags and
-/// the log are what orch.py passed to Popen for the same state; the exe stands in for pythonw.exe + orch.py.
+/// the log are what orch.py passed to Popen for the same state, with orch.exe where orch.py started pythonw.exe + orch.py.
+/// The daemon also exits when its exe or the installed one changes, and clears old run copies.
 /// </summary>
 public sealed class LaunchTests : IDisposable
 {
@@ -35,6 +36,59 @@ public sealed class LaunchTests : IDisposable
             Assert.Null(l.Output);
         });
         Assert.All(PythonGoldens.ENSURE_DAEMON, x => Assert.True(x.Verb == "daemon" && x.DetachedStdio));
+    }
+
+    private int RunDaemon(int most)
+    {
+        var rounds = 0;
+        h.Orch.daemon(() => rounds++ < most);
+        return rounds;
+    }
+
+    [Fact]
+    public void TheDaemonExitsWhenTheInstalledExeChanges()
+    {
+        h.Env.FileTimes[h.Paths.ShippedExe] = 1;
+        h.Env.DuringSleep = _ => h.Env.FileTimes[h.Paths.ShippedExe] = 2;
+        Assert.Equal(1, RunDaemon(5));
+        Assert.Contains("code changed; exiting", File.ReadAllText(h.Paths.EventsPath));
+
+        h.Reset();
+        h.Env.DuringSleep = null;
+        h.Env.FileTimes[h.Paths.ShippedExe] = null;
+        Assert.Equal(6, RunDaemon(5));
+    }
+
+    [Fact]
+    public void ADaemonRunFromACopyRemovesTheOldCopiesOnly()
+    {
+        var own = Path.Combine(h.Paths.RunDir, "v3");
+        string Copy(string name, double age)
+        {
+            var folder = Path.Combine(h.Paths.RunDir, name);
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "orch.exe"), "");
+            Directory.SetLastWriteTimeUtc(folder, DateTime.UnixEpoch.AddSeconds(h.Env.Clock - age));
+            return folder;
+        }
+        var old = Copy("v1", Orchestrator.RUN_COPY_KEEP_SECONDS + 60);
+        var recent = Copy("v2", 60);
+        Copy("v3", Orchestrator.RUN_COPY_KEEP_SECONDS + 60);
+        var running = Copy("v0", Orchestrator.RUN_COPY_KEEP_SECONDS + 60);
+        using (File.OpenRead(Path.Combine(running, "orch.exe")))
+        {
+            h.Env.Exe = Path.Combine(own, "orch.exe");
+            RunDaemon(0);
+        }
+        Assert.False(Directory.Exists(old));
+        Assert.True(Directory.Exists(recent));
+        Assert.True(Directory.Exists(own));
+        Assert.True(Directory.Exists(running));
+        Assert.Contains("removed old run copy v1", File.ReadAllText(h.Paths.EventsPath));
+
+        h.Env.Exe = @"C:\fake\orch.exe";
+        RunDaemon(0);
+        Assert.True(Directory.Exists(running));
     }
 
     [Fact]

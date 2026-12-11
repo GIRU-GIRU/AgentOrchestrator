@@ -4,8 +4,8 @@ using AgentManager.Orchestrator.Native;
 namespace AgentManager.Orchestrator;
 
 /// <summary>
-/// Everything orch.py takes from the machine. The tests override exactly what orch_test.py monkeypatches
-/// (clock, sleep, snapshot, the agent lookup, kill_tree, human idle) plus what the C# side adds (pid, env, launches).
+/// Everything the orchestrator takes from the machine. The tests override it: clock, sleep, snapshot, the agent lookup, kill_tree,
+/// human idle, pid, env and launches.
 /// </summary>
 public class OrchEnvironment
 {
@@ -69,12 +69,12 @@ public class OrchEnvironment
         return Win32.HungWindowPids();
     }
 
-    /// <summary>ORCH_SANDBOX, as orch.py's SANDBOX: kill nothing, ask no editor, start no daemon, resurrect nothing, no engine check.</summary>
+    /// <summary>ORCH_SANDBOX: kill nothing, ask no editor, start no daemon, resurrect nothing, no engine check, no run-copy cleanup.</summary>
     public virtual bool IsSandbox => !string.IsNullOrEmpty(GetEnv("ORCH_SANDBOX"));
 
     /// <summary>
-    /// ORCH_SHADOW (not in orch.py): this run is the shadow beside orch.py, on a copy of the state, and orch.py acts on
-    /// the machine. Kills and launches then succeed without doing anything, so the shadow's answer still matches.
+    /// ORCH_SHADOW, a test switch: this run is a copy beside a real one, on a copy of the state, and the real one acts on the machine.
+    /// Kills and launches then succeed without doing anything, so the copy's answers still match.
     /// </summary>
     public virtual bool IsShadow => !string.IsNullOrEmpty(GetEnv("ORCH_SHADOW"));
 
@@ -90,8 +90,7 @@ public class OrchEnvironment
 
     /// <summary>
     /// Runs code in this project's editor over UE's remote execution; null when no editor answered. ORCH_SANDBOX, and
-    /// ORCH_NO_EDITOR (not in orch.py), make every call null, as an editor that never answers, so a parity or shadow run never
-    /// reaches the user's editor.
+    /// ORCH_NO_EDITOR (a test switch), make every call null, as an editor that never answers, so a test never reaches the user's editor.
     /// </summary>
     public virtual string? EditorExec(string code, OrchProject project)
     {

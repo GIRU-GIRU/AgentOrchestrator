@@ -7,8 +7,8 @@ using AgentManager.Orchestrator.Py;
 namespace AgentManager.Orchestrator;
 
 /// <summary>
-/// A line-for-line port of .claude/scripts/orch/orch.py. Function names follow the Python ones so the
-/// two can be read side by side; known quirks are ported as they are and fixed later as separate changes.
+/// The orchestrator: every lane rule, the hooks, the CLI and the daemon. It began as a line-for-line port of a Python orch.py, so
+/// its members keep that file's snake_case names, and a comment that names orch.py means that original.
 /// </summary>
 public sealed partial class Orchestrator
 {
@@ -22,6 +22,7 @@ public sealed partial class Orchestrator
     public static readonly string[] PRIVATE_ADDRESSES = ["master-agent"];
 
     public const int STOP_GRACE = 90;
+    public const int RUN_COPY_KEEP_SECONDS = 3600;
     public const int RELEASE_PIE_LAST_GRANTS = 3;
     public const int LANE_TURN = 20 * 60;
     public const int LANE_TURN_NOTICE = 3 * 60;
@@ -306,7 +307,7 @@ public sealed partial class Orchestrator
         return db.QueryOne("SELECT * FROM owners WHERE owner=?", owner);
     }
 
-    private DbRow? ensure_owner(OrchDb db, string owner, string kind, long pid = 0, long ticks = 0)
+    internal DbRow? ensure_owner(OrchDb db, string owner, string kind, long pid = 0, long ticks = 0)
     {
         var row = get_owner(db, owner);
         if (row is null)

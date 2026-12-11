@@ -44,4 +44,31 @@ public sealed class ProcessTableTests
 
         Assert.True(table.IsAlive(Environment.ProcessId, table.StartTime(Environment.ProcessId)));
     }
+
+    [Fact]
+    public void AChildIsOneStartedAfterItsParent()
+    {
+        using var child = Process.Start(new ProcessStartInfo("cmd.exe", "/c ping -n 30 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!;
+        try
+        {
+            var table = ProcessTable.Capture();
+            var parentStart = table.StartTime(Environment.ProcessId);
+
+            Assert.Contains(table.Children(Environment.ProcessId), entry => entry.Pid == child.Id);
+            Assert.All(table.Children(Environment.ProcessId), entry => Assert.True(table.StartTime(entry.Pid) >= parentStart));
+        }
+        finally
+        {
+            child.Kill(entireProcessTree: true);
+        }
+    }
+
+    [Fact]
+    public void AParentWhoseStartCannotBeReadNamesNoChildren()
+    {
+        var table = ProcessTable.Capture();
+        var services = table.Named("services.exe").First();
+
+        Assert.Empty(table.Children(services.Pid));
+    }
 }

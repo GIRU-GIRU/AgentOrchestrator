@@ -934,7 +934,7 @@ public sealed partial class Orchestrator
     /// <summary>orch.py's main(): the parse, the dispatch, and the daemon check before and after each command.</summary>
     public int main(string[] argv)
     {
-        // Not in orch.py: the parity harness classifies commands through both implementations with this.
+        // A test switch: classification alone, with no state.
         if (argv.Length > 0 && argv[0] == "debug-classify")
         {
             return DebugClassify.Run(_env, PROJECT_INFO);

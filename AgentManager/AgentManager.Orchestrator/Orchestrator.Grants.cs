@@ -75,7 +75,7 @@ public sealed partial class Orchestrator
     /// When a Claude with no hooks went idle, from Claude Code's own registry; 0 while it works or when the entry says nothing.
     /// A session started outside the project runs none of its hooks, so this is the only sign that its turn ended.
     /// </summary>
-    private double registry_idle_since(long pid)
+    internal double registry_idle_since(long pid)
     {
         object? loaded;
         try
@@ -667,7 +667,7 @@ public sealed partial class Orchestrator
         return (activate(db, g, "acquired"), "");
     }
 
-    private static long queue_position(OrchDb db, DbRow g)
+    internal static long queue_position(OrchDb db, DbRow g)
     {
         long pos = 1;
         foreach (var q in queued_grants(db))

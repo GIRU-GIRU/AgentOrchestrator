@@ -285,6 +285,51 @@ public sealed class PieOwnershipTests : IDisposable
         (_, text) = h.Cli(100, "finish", "--evidence", "x");
         Assert.Equal(1, Stops());
         Assert.Contains("stopped its PIE", text);
+
+        using (var db = h.Orch.connect())
+        {
+            var row = db.QueryOne("SELECT 0 AS pie_started, 0 AS started_at, 5 AS acquired_at, '{}' AS evidence")!;
+            Assert.Equal("unknown", Orchestrator.pie_verdict(row, new PyDict { ["pie"] = true, ["at"] = 1L }));
+            Assert.Equal("none", Orchestrator.pie_verdict(row, new PyDict { ["pie"] = false, ["at"] = 1L }));
+        }
+    }
+
+    [Fact]
+    public void ReleasePieOverridesAndTheirLimits()
+    {
+        h.Env.Editor = _ => STOPPED;
+        Editor();
+        h.Cli(100, "acquire", "--kind", "Build", "--purpose", "A", "--wait", "0");
+        var itsPieCameUp = h.Env.Clock + 1;
+        h.Advance(2);
+        h.Cli(100, "finish", "--evidence", "its chain left a PIE up");
+        h.Cli(200, "acquire", "--kind", "PIE", "--purpose", "B", "--wait", "0");
+        h.Cli(200, "finish", "--keep-pie", "--evidence", "found it there");
+        WriteReport(50, true, since: itsPieCameUp);
+        Assert.Equal(2, h.Cli(300, "release-pie").Code);
+        Assert.Equal(2, h.Cli(300, "release-pie", "--master").Code);
+        var (code, text) = h.Cli(100, "release-pie");
+        Assert.Equal(0, code);
+        Assert.Contains("stopped the PIE", text);
+        (code, text) = h.Cli(300, "release-pie", "--master", "--reason", "idle, blocks the queue");
+        Assert.Equal(0, code);
+        Assert.Contains("stopped the PIE", text);
+
+        WriteReport(50, false);
+        (code, text) = h.Cli(200, "acquire", "--kind", "PIE", "--purpose", "D", "--wait", "0");
+        Assert.Equal(0, code);
+        Assert.Contains("GRANTED", text);
+        (code, text) = h.Cli(300, "release-pie", "--master", "--reason", "looks stuck");
+        Assert.Equal(2, code);
+        Assert.DoesNotContain("stopped the PIE", text);
+        (code, text) = h.Cli(300, "release-pie", "--master", "--past-holder", "--reason", "its PIE is not running anything");
+        Assert.Equal(0, code);
+        Assert.Contains("stopped the PIE", text);
+
+        h.Cli(200, "finish", "--evidence", "done");
+        h.Cli(null, "hold", "on");
+        Assert.DoesNotContain("stopped the PIE", h.Cli(300, "release-pie", "--master", "--reason", "x").Out);
+        h.Cli(null, "hold", "off");
     }
 
     private string HoldWithOneWaiting(Func<string, string?> answer)

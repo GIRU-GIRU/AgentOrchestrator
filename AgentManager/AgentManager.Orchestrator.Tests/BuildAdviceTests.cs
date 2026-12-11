@@ -256,5 +256,24 @@ public sealed class BuildAdviceTests : IDisposable
         var (changedCode, changed) = h.Cli(100, "acquire", "--kind", "Build", "--purpose", "A", "--wait", "0");
         Assert.Equal(0, changedCode);
         Assert.DoesNotContain("BUILD NOT NEEDED", changed);
+        Assert.False(OrchHarness.Denied(h.Bash(200, "ls")));
+    }
+
+    [Fact]
+    public void AWalkOfTwoThousandFilesStaysCheap()
+    {
+        var folder = Full("Source/MyGame");
+        for (var i = 0; i < 2000; i++)
+        {
+            var path = Path.Combine(folder, "F" + i.ToString(CultureInfo.InvariantCulture) + ".h");
+            File.WriteAllText(path, "");
+            File.SetLastWriteTimeUtc(path, _before);
+        }
+        Directory.SetLastWriteTimeUtc(folder, _before);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var line = Line();
+        watch.Stop();
+        Assert.NotEqual("", line);
+        Assert.True(watch.ElapsedMilliseconds < 1000, watch.ElapsedMilliseconds + " ms");
     }
 }

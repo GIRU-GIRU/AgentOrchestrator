@@ -94,7 +94,7 @@ public static class LaneProgressRules
     }
 
     /// <summary>
-    /// The feed's word for what the lane holder is doing (<c>grant_activity</c> in orch.py) names who runs a build or a sync, which
+    /// The feed's word for what the lane holder is doing (<c>grant_activity</c> in the orchestrator) names who runs a build or a sync, which
     /// neither UBT's log nor a plain p4 knows; with no numbers from them it still says that one runs.
     /// </summary>
     public static IReadOnlyList<LaneProgress> Combine(UbtRun? build, LaneProgress? sync, LaneEntry? lane, DateTimeOffset now)

@@ -191,6 +191,7 @@ public sealed class SessionMailTests : IDisposable
         Assert.DoesNotContain("internal error", OrchHarness.Reason(refused));
         using var db = h.Orch.connect();
         Assert.Equal("working", h.Orch.owner_state(Orchestrator.get_owner(db, Owner(100)), h.Env.TakeSnapshot()));
+        Assert.Equal(0, h.Orch.registry_idle_since(100));
         Assert.Empty(h.Orch.running_sessions(h.Env.TakeSnapshot()));
     }
 

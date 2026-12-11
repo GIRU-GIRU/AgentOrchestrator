@@ -1,11 +1,8 @@
 using AgentManager.Core;
 using AgentManager.Core.Chat;
-using AgentManager.Core.Claude;
-using AgentManager.Core.Codex;
 using AgentManager.Core.Model;
 using AgentManager.Core.Orchestration;
 using AgentManager.Core.State;
-using AgentManager.Core.Windows;
 
 namespace AgentManager.Tests;
 

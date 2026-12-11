@@ -715,6 +715,7 @@ public sealed class FeedFieldsTests : IDisposable
             Assert.Contains(NAME, db.MetaGet(Orchestrator.CHANNEL_MEMBERS_KEY + "some-work")!);
         }
         Assert.Equal(1, JournalLines("gone"));
+        Assert.Contains(NAME, File.ReadAllLines(h.Paths.EventsPath).Single(line => line.Contains(" gone ", StringComparison.Ordinal)));
         Feed();
         Assert.Equal(1, JournalLines("gone"));
         var (code, text) = h.Cli(100, "msg", "--to", "some-work", "are you there");
@@ -764,7 +765,11 @@ public sealed class FeedFieldsTests : IDisposable
         Feed();
         using (var db = h.Orch.connect())
         {
-            Assert.NotEqual(0, Orchestrator.get_owner(db, OrchHarness.Owner(100))!.Real("dead_at"));
+            var deadAt = Orchestrator.get_owner(db, OrchHarness.Owner(100))!.Real("dead_at");
+            Assert.NotEqual(0, deadAt);
+            h.Env.Proc(100, 1, "claude.exe", 999);
+            db.Tx(() => h.Orch.ensure_owner(db, OrchHarness.Owner(100), "claude", 100, 1000));
+            Assert.Equal(deadAt, Orchestrator.get_owner(db, OrchHarness.Owner(100))!.Real("dead_at"));
         }
     }
 
@@ -780,6 +785,33 @@ public sealed class FeedFieldsTests : IDisposable
         var row = AgentRow(OrchHarness.Owner(100))!;
         Assert.Equal("background", row["state"]);
         Assert.Equal("running something in the background", row["stateText"]);
+        Assert.Superset(new HashSet<string>([.. Orchestrator.WORKING_STATES, "waiting-user", "idle", "silent", "hung", "stale-background"]),
+            Orchestrator.AGENT_STATE_WORDS.Keys.ToHashSet());
+    }
+
+    [Fact]
+    public void ATaskWaitingOnTheUsersTest()
+    {
+        var (_, text) = h.Cli(300, "task", "start", "Menu layout", "--next", "install");
+        var tid = text.Split(' ')[1];
+        var (code, accepted) = h.Cli(300, "task", "test", tid, "--why", "open the menu in PIE and check the layout");
+        Assert.Equal(0, code);
+        Assert.Contains("test", accepted);
+        var row = Row("Menu layout");
+        Assert.Equal(("blocked", "user-test"), (row.Str("state"), row.Str("blocked_on")));
+        Assert.Equal("open the menu in PIE and check the layout", row.Str("why"));
+        Assert.Equal("user-test", Task(Feed(), "Menu layout")!["blockedOn"]);
+        Assert.Null(h.RunHook(300, "Stop", new PyDict()));
+
+        h.Env.Kill(300);
+        h.Tick();
+        Assert.Equal("blocked", Row("Menu layout").Str("state"));
+
+        h.Cli(200, "task", "start", "Still going");
+        var reason = (string)h.RunHook(200, "Stop", new PyDict())!["reason"]!;
+        Assert.Contains("task test", reason);
+        Assert.Contains("--on agent:", reason);
+        Assert.Contains("--on background", reason);
     }
 
     private DbRow Row(string title)

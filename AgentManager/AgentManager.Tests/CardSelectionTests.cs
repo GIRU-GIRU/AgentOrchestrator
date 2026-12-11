@@ -1,6 +1,5 @@
 using AgentManager.Core;
 using AgentManager.Core.Model;
-using AgentManager.Core.Transcripts;
 
 namespace AgentManager.Tests;
 

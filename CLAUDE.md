@@ -8,8 +8,8 @@ Guidance for agents working on this repository, and for setting it up for the pe
 
 | Part | Path | Owning doc |
 |---|---|---|
-| The orchestrator: CLI, Claude Code hooks and daemon in one Python file over one SQLite db | `.claude/scripts/orch.cmd` → `orch/orch.py` | `.claude/scripts/orchestration.md` |
-| `orch.exe`: a faithful C# port of `orch.py` (Native AOT), with its xUnit tests and the parity harness that runs both side by side | `AgentManager/AgentManager.Orchestrator/`, `AgentManager/Orch/`, `AgentManager/tools/orch-parity/` | `agent-manager` skill (`references/orchestrator-port.md`); `orchestration.md`, *The C# port* |
+| The orchestrator: CLI, Claude Code hooks and daemon in one Native AOT exe over one SQLite db; `orch.cmd` runs the installed exe from a per-version copy | `.claude/scripts/orch.cmd` → `orch/bin/orch.exe` (built, never committed) | `.claude/scripts/orchestration.md` (*The orchestrator's code*) |
+| `orch.exe`'s source and its tests | `AgentManager/AgentManager.Orchestrator/`, `AgentManager/Orch/`, `AgentManager/AgentManager.Orchestrator.Tests/`, `.claude/scripts/tests/orch_exe_test.py` | `agent-manager` skill (`references/orchestrator-port.md`) |
 | Editor helpers it and the skills call (`ue_python.py`, `editor_rebuild.py`, `wait_result.py`, `pie_ready_probe.py`), the engine lookup (`engine_check.py`) and the Perforce sync behind Agent Manager's sync bar (`sync.py`) | `.claude/scripts/tools/` | their docstrings |
 | Agent Manager: a WPF + Blazor app showing every agent as a card on a canvas | `AgentManager/` | `agent-manager` skill; `AgentManager/README.md` for users |
 | The Unreal Editor plugin: toolbar chip, *Agent Orchestrator* tab, *Take editor* | `AgentOrchestratorPlugin/` | `orchestration.md`, *The editor panel* |
@@ -23,7 +23,7 @@ The tools run from inside a host project (`.claude/` at its root, the plugin und
 
 When someone who cloned this repo asks you to set it up, or what to do, go through these steps in order. Run the commands yourself where you can and stop where they need to do something (a click, a restart, a choice). `<repo>` is this clone, `<YourProject>` is the folder with their `<YourProject>.uproject`. The commands are Windows shell commands run from `<repo>`. Ask before changing anything in their project, and never put their machine's paths into this repo.
 
-1. Check they have what the README's *Requirements* lists: `dotnet --version` (.NET 10 SDK), `python --version`, `claude --version` and/or `codex --version`. If one is missing, tell them which and where to get it.
+1. Check they have what the README's *Requirements* lists: `dotnet --version` (.NET 10 SDK), `python --version`, `claude --version` and/or `codex --version`. If one is missing, tell them which and where to get it. The AOT link of `orch.exe` also needs Visual Studio's C++ build tools (the *Desktop development with C++* workload).
 2. Build and start Agent Manager. Ask them to close it first if it is open.
    ```
    AgentManager\publish.cmd
@@ -37,7 +37,7 @@ When someone who cloned this repo asks you to set it up, or what to do, go throu
    claude plugin install slayer-banner@agent-orchestrator-mods --scope user
    ```
    New sessions show them. `ClaudeMods/README.md` has the rest.
-4. Install the orchestrator into their project, following the README's *Install the orchestrator into a UE project* (it has every file's contents): copy `.claude\scripts` and `.claude\skills` into `<YourProject>\.claude\` (`robocopy <repo>\.claude\scripts <YourProject>\.claude\scripts /E`, same for `skills`), write `<YourProject>\.claude\settings.local.json` with the hooks, set `bRemoteExecution=True` in `<YourProject>\Config\DefaultEngine.ini`, and add the `orch.cmd` line to their `CLAUDE.md` and `AGENTS.md`.
+4. Install the orchestrator into their project, following the README's *Install the orchestrator into a UE project* (it has every file's contents): copy `.claude\scripts` and `.claude\skills` into `<YourProject>\.claude\` (`robocopy <repo>\.claude\scripts <YourProject>\.claude\scripts /E`, same for `skills`), build and install `orch.exe` there with `AgentManager\publish-orch.cmd --install <YourProject>` (again after every update of this repo), write `<YourProject>\.claude\settings.local.json` with the hooks (each one `.claude/scripts/orch.cmd hook <Event>`), set `bRemoteExecution=True` in `<YourProject>\Config\DefaultEngine.ini`, and add the `orch.cmd` line to their `CLAUDE.md` and `AGENTS.md`.
    With one `.uproject` in the folder nothing else is needed. Otherwise set these for their user and restart their agent sessions: `setx ORCH_UPROJECT "<YourProject>\<YourProject>.uproject"` when there are several `.uproject` files, `setx UE_ROOT "<engine folder>"` (the folder with `Engine\` in it) when the engine isn't where `EngineAssociation` points. `ORCH_STATE` only moves the state folder away from `<YourProject>\Saved\Orchestration`. Check with `<YourProject>\.claude\scripts\orch.cmd status`.
 5. Install the editor plugin: `robocopy <repo>\AgentOrchestratorPlugin <YourProject>\Plugins\AgentOrchestrator /E`, add `{ "Name": "AgentOrchestrator", "Enabled": true }` to the `.uproject`'s `Plugins`, and build the editor target with the editor closed (or let the editor build it on launch):
    ```
@@ -58,8 +58,7 @@ When someone who cloned this repo asks you to set it up, or what to do, go throu
 | Part | Build | Test |
 |---|---|---|
 | Agent Manager (.NET 10, Windows) | `dotnet build AgentManager/AgentManager.sln` (warnings are errors) | `dotnet test AgentManager/AgentManager.Tests`; a UI change is also looked at with `--screenshot` on scratch data (`agent-manager` skill, *Verifying a change*) |
-| Orchestrator (Python 3, standard library) | nothing | `python .claude/scripts/tests/orch_test.py` (sandboxed: temp state, fake processes and editor, no daemon) |
-| Orchestrator C# port (.NET 10, Native AOT) | `dotnet build AgentManager/Orch/Orch.csproj` (warnings are errors); `AgentManager/publish-orch.cmd` for the AOT exe | `dotnet test AgentManager/AgentManager.Orchestrator.Tests`, then `AgentManager/tools/orch-parity` against `orch.py` (its `README.md`) |
+| Orchestrator (.NET 10, Native AOT) | `dotnet build AgentManager/Orch/Orch.csproj` (warnings are errors); `AgentManager/publish-orch.cmd --install` publishes the AOT exe and installs it in this repo's `.claude/scripts/orch/bin` (git-ignored) | `dotnet test AgentManager/AgentManager.Orchestrator.Tests`, then `python .claude/scripts/tests/orch_exe_test.py` (the installed exe as real processes; sandboxed: temp state, no daemon, no editor) |
 | Editor plugin (UE 5 C++) | the host project's `<Name>Editor` target, once its `.uproject` enables the plugin | `AgentOrchestrator.SelfTest` in a running editor (`master-agent` skill) |
 | Skill scripts | nothing | `python -m py_compile <file>` |
 | Claude Code mods | nothing | `claude plugin validate ClaudeMods` and `claude plugin test ClaudeMods/<mod>` |
@@ -68,9 +67,9 @@ When someone who cloned this repo asks you to set it up, or what to do, go throu
 
 - **Generic, never one project's.** No project, studio, person, machine or absolute path in code, tests, fixtures or docs: read the project at run time and write `<Name>` or `<YourProject>` in examples.
 - **Never test against live agents.** `watch.py`, `astra.py`, `panel_selftest.py` and `linger_sample.py` close, open and type into real windows or attach to the real editor; `orch.cmd` commands change the real lane; Agent Manager started without `AGENTMANAGER_DATA` uses the user's state and may start a real MASTER AGENT. Run the test suites above, or each tool on scratch data as its doc describes.
-- **The orchestrator decides; the plugin and the app display.** Every lane rule lives in `orch.py`. The plugin holds only what the orchestrator cannot know (which editor window it is), the app only how to show it.
-- **Contracts between the parts change on both sides together.** The feed `orch-status.json` (`write_status`; read by `StatusFeed.Parse` and `FOrchestratorStatus::Parse`): add fields, never rename one. Likewise the `orch.db` tables the app reads, the inbox message text it parses, the owner id `kind:pid:ticks`, the CLI's output lines and exit codes, and the hook JSON (`orchestration.md`, *The feed contract*, *Changing orch.py*).
-- **`orch.py` is shared infrastructure.** Every agent in a host project calls it on every tool call, so a broken file stops all of them: change a copy, pass `orch_test.py`, then the live file. A behaviour change goes into the C# port in the same change (`agent-manager` skill, `references/orchestrator-port.md`). A new rule that holds agents back goes to the user first, with its measured cost.
+- **The orchestrator decides; the plugin and the app display.** Every lane rule lives in `orch.exe` (`AgentManager.Orchestrator`). The plugin holds only what the orchestrator cannot know (which editor window it is), the app only how to show it.
+- **Contracts between the parts change on both sides together.** The feed `orch-status.json` (`write_status`; read by `StatusFeed.Parse` and `FOrchestratorStatus::Parse`): add fields, never rename one. Likewise the `orch.db` tables the app reads, the inbox message text it parses, the owner id `kind:pid:ticks`, the CLI's output lines and exit codes, and the hook JSON (`orchestration.md`, *The feed contract*, *Changing the orchestrator*).
+- **`orch.exe` is shared infrastructure.** Every agent in a host project calls it on every tool call, so a broken build stops all of them: pass both orchestrator test suites before `publish-orch.cmd --install` (`orchestration.md`, *Changing the orchestrator*). Never commit the exe or any other binary. A new rule that holds agents back goes to the user first, with its measured cost.
 - **Style.** C#: 4 spaces, Allman braces, file-scoped namespaces. C++: Unreal style, tabs. Python: tabs. Comments say why, never what. A change comes with tests where the part has them.
 - **Docs stay true in the same change.** A behaviour you change, or had to work out by reading code, goes into the owning skill or `orchestration.md` in present tense: the rule, why, and the file or constant that holds it. Name a constant instead of copying its value; correct a wrong line in place.
 

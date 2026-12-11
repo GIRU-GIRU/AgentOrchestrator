@@ -210,7 +210,7 @@ public sealed class OrchestratorReader
         return holders.FirstOrDefault(g => Conflicts(g, queued))?.Owner;
     }
 
-    /// <summary><c>conflicts</c> in orch.py, from what the feed says: <c>lane</c> is X or S for a grant on the lane and empty for any other resource, which is one per kind.</summary>
+    /// <summary>The orchestrator's <c>conflicts</c>, from what the feed says: <c>lane</c> is X or S for a grant on the lane and empty for any other resource, which is one per kind.</summary>
     private static bool Conflicts(StatusGrant a, StatusGrant b)
     {
         var isOnTheLane = a.Lane.Length > 0 && b.Lane.Length > 0;

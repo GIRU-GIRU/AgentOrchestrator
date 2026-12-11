@@ -148,7 +148,7 @@ public sealed class LaneWatch(Func<string, BehindReport> checkDepot, bool mayChe
             }
 
             var build = reader.Poll(now);
-            var sync = ReadSync(view.StateDir, now);
+            var sync = ReadSync(view.StateDir);
             lock (gate)
             {
                 var items = LaneProgressRules.Combine(build, sync, view.Lane, now).Where(p => LaneProgressRules.IsShown(p, now, dismissed)).ToList();
@@ -205,7 +205,7 @@ public sealed class LaneWatch(Func<string, BehindReport> checkDepot, bool mayChe
         });
     }
 
-    private LaneProgress? ReadSync(string stateDir, DateTimeOffset now)
+    private LaneProgress? ReadSync(string stateDir)
     {
         var path = Path.Combine(stateDir, DepotSync.PROGRESS_FILE);
         var file = new FileInfo(path);
@@ -229,7 +229,7 @@ public sealed class LaneWatch(Func<string, BehindReport> checkDepot, bool mayChe
             }
         }
 
-        return DepotSync.ReadProgress(cached.Json, IsAlive, now);
+        return DepotSync.ReadProgress(cached.Json, IsAlive);
     }
 
     private static bool IsAlive(int pid)

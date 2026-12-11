@@ -23,7 +23,7 @@ The orchestrator is what stops the agents griefing each other. Only one agent at
 
 It also reclaims the lane from an agent that went quiet, stops PIE that nobody owns, and lets agents message each other through an inbox. MASTER AGENT runs the queue: he can reorder it, take a grant back off a sleeping agent, and clear a frozen editor. The editor plugin shows who has the editor, and its *Take editor* button gets it back for you.
 
-Right now `orch.py` runs it. A C# port (`orch.exe`, in `AgentManager/Orch`) is done and passes the same tests, and it's replacing the Python one soon. How to install it into your project is further down.
+It's C# now: `orch.exe`, built from `AgentManager/Orch`. How to install it into your project is further down.
 
 ## Architecture
 
@@ -99,7 +99,8 @@ As a human you might not care about the below, but it's useful context for your 
 - Python 3, on `PATH` as `python`
 - Unreal Engine 5, with the *Python Editor Script Plugin* enabled in your project
 - Claude Code and/or the Codex CLI
-- The .NET 10 SDK, to build Agent Manager
+- The .NET 10 SDK, to build Agent Manager and the orchestrator
+- Visual Studio's C++ build tools (the *Desktop development with C++* workload), which the orchestrator's native build links with
 - Perforce is optional: the orchestrator also gates `p4 sync`, `revert` and friends when you use it
 
 ## Install the orchestrator into a UE project
@@ -107,6 +108,7 @@ As a human you might not care about the below, but it's useful context for your 
 Your project root is the folder that holds `<YourProject>.uproject`. The orchestrator finds the project as the single `*.uproject` there (set `ORCH_UPROJECT` to choose one), and names everything after it: the editor target `<YourProject>Editor`, the editor log `Saved/Logs/<YourProject>.log`. It finds the engine from the project's `EngineAssociation`; set `UE_ROOT` to the engine folder to override that.
 
 1. **Copy the scripts and skills.** Copy this repository's `.claude/scripts/` and `.claude/skills/` into `<YourProject>/.claude/`.
+   Then build the orchestrator into it: `AgentManager\publish-orch.cmd --install <YourProject>`. Run it again whenever you update the orchestrator; the exe is built on your machine and never committed.
 2. **Copy the plugin.** Copy `AgentOrchestratorPlugin/` to `<YourProject>/Plugins/AgentOrchestrator/` and enable it in `<YourProject>.uproject` (it is off by default):
    ```json
    "Plugins": [
@@ -125,33 +127,33 @@ Your project root is the folder that holds `<YourProject>.uproject`. The orchest
    {
      "hooks": {
        "PreToolUse": [
-         { "matcher": "*", "hooks": [ { "type": "command", "command": "python .claude/scripts/orch/orch.py hook PreToolUse", "timeout": 180 } ] }
+         { "matcher": "*", "hooks": [ { "type": "command", "command": ".claude/scripts/orch.cmd hook PreToolUse", "timeout": 180 } ] }
        ],
        "PostToolUse": [
-         { "matcher": "*", "hooks": [ { "type": "command", "command": "python .claude/scripts/orch/orch.py hook PostToolUse" } ] }
+         { "matcher": "*", "hooks": [ { "type": "command", "command": ".claude/scripts/orch.cmd hook PostToolUse" } ] }
        ],
        "PostToolUseFailure": [
-         { "matcher": "*", "hooks": [ { "type": "command", "command": "python .claude/scripts/orch/orch.py hook PostToolUseFailure" } ] }
+         { "matcher": "*", "hooks": [ { "type": "command", "command": ".claude/scripts/orch.cmd hook PostToolUseFailure" } ] }
        ],
        "Stop": [
-         { "hooks": [ { "type": "command", "command": "python .claude/scripts/orch/orch.py hook Stop" } ] }
+         { "hooks": [ { "type": "command", "command": ".claude/scripts/orch.cmd hook Stop" } ] }
        ],
        "SessionStart": [
-         { "hooks": [ { "type": "command", "command": "python .claude/scripts/orch/orch.py hook SessionStart" } ] }
+         { "hooks": [ { "type": "command", "command": ".claude/scripts/orch.cmd hook SessionStart" } ] }
        ],
        "SessionEnd": [
-         { "hooks": [ { "type": "command", "command": "python .claude/scripts/orch/orch.py hook SessionEnd" } ] }
+         { "hooks": [ { "type": "command", "command": ".claude/scripts/orch.cmd hook SessionEnd" } ] }
        ],
        "UserPromptSubmit": [
-         { "hooks": [ { "type": "command", "command": "python .claude/scripts/orch/orch.py hook UserPromptSubmit" } ] }
+         { "hooks": [ { "type": "command", "command": ".claude/scripts/orch.cmd hook UserPromptSubmit" } ] }
        ],
        "Notification": [
-         { "hooks": [ { "type": "command", "command": "python .claude/scripts/orch/orch.py hook Notification" } ] }
+         { "hooks": [ { "type": "command", "command": ".claude/scripts/orch.cmd hook Notification" } ] }
        ]
      }
    }
    ```
-   The paths are relative to the project root, where your sessions start; if they start elsewhere, use `"$CLAUDE_PROJECT_DIR"/.claude/scripts/orch/orch.py`. Keep the PreToolUse `timeout` above the orchestrator's `P4_WAIT` (180 s works): that hook can wait out a short holder, and Claude Code's default would kill it mid-wait. Running sessions pick the file up without a restart. Until it exists only explicit `acquire` / `finish` works, and nothing gates a lone editor command or reclaims a stopped agent's grant.
+   The paths are relative to the project root, where your sessions start; if they start elsewhere, use `"$CLAUDE_PROJECT_DIR"/.claude/scripts/orch.cmd`. Keep the PreToolUse `timeout` above the orchestrator's `P4_WAIT` (180 s works): that hook can wait out a short holder, and Claude Code's default would kill it mid-wait. Running sessions pick the file up without a restart. Until it exists only explicit `acquire` / `finish` works, and nothing gates a lone editor command or reclaims a stopped agent's grant.
 5. **Tell your agents.** Add a line to your project's `CLAUDE.md` (and `AGENTS.md` for Codex) saying that the editor, builds, PIE, test processes and workspace-changing p4 go through `.claude/scripts/orch.cmd`, with the rules in `.claude/scripts/orchestration.md`.
 6. **Check it.** `.claude/scripts/orch.cmd status` shows the lane, the queue and the agents; new lines in `Saved/Orchestration/orch-hook-fields.log` mean the hooks are live. A harmless probe of the gate is `python -c "print('Build.bat')"`: it is classified as a build, and if wrongly allowed it only prints.
 
@@ -185,9 +187,9 @@ dotnet run --project AgentManager.App
 
 | Path | What it is |
 |---|---|
-| `.claude/scripts/` | The orchestrator (`orch.cmd`, `orch/orch.py`), its rules (`orchestration.md`), its tests (`tests/orch_test.py`, run with `python .claude/scripts/tests/orch_test.py`), editor helpers, the engine check and the Perforce sync (`tools/`) |
+| `.claude/scripts/` | The orchestrator's entry point (`orch.cmd`, which runs the `orch.exe` that `publish-orch.cmd --install` puts in `orch/bin/`), its rules (`orchestration.md`), its end-to-end test (`tests/orch_exe_test.py`), editor helpers, the engine check and the Perforce sync (`tools/`) |
 | `.claude/skills/` | Claude Code skills: `agent-manager`, `master-agent`, `orchestration-benchmark` (measuring lane time with `bench.py`), `ai-bridge`, `all`, `sfx-recorder` |
-| `AgentManager/` | The Agent Manager app (.NET, WPF + Blazor) and its tests |
+| `AgentManager/` | The Agent Manager app (.NET, WPF + Blazor), the orchestrator (`AgentManager.Orchestrator`, built as `Orch/orch.exe`) and their tests |
 | `ClaudeMods/` | The two Claude Code mods |
 | `AgentOrchestratorPlugin/` | The Unreal Editor plugin |
 | `CLAUDE.md`, `AGENTS.md` | Guidance for agents working on this repository |

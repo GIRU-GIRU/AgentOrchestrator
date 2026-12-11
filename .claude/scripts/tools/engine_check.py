@@ -16,7 +16,8 @@ Games Launcher's `UE_5.6` entry in LauncherInstalled.dat, then the old launcher'
 Launcher's default folder (`<Program Files>\\Epic Games\\UE_5.6`). The folder must hold Engine/Build/Build.version, and for a
 version association its MajorVersion.MinorVersion must match.
 
-orch.py's SessionStart brief and its engine-path guard, editor_rebuild.py, ue_python.py and hl.py take the engine from here,
+editor_rebuild.py, ue_python.py and hl.py take the engine from here (orch.exe's SessionStart brief and engine-path guard keep the
+same rules in AgentManager.Orchestrator/Core/EngineCheck.cs),
 so it stays fast, has no side effects and never raises.
 """
 import glob

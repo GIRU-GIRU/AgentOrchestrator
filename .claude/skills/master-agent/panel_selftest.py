@@ -1,4 +1,5 @@
-"""Runs the editor plugin's self-test in the open editor. It takes the lane (no `ORCH: read-only`), because it opens a tab, which would take focus from a PIE being played.
+"""Runs the editor plugin's self-test in the open editor. It takes the lane (its header never carries the read-only marker, not even quoted: the check matches that text anywhere in the
+first 2000 bytes), because it opens a tab, which would take focus from a PIE being played.
 
     python .claude/scripts/tools/ue_python.py .claude/skills/master-agent/panel_selftest.py
     python .claude/scripts/tools/wait_result.py Saved/Orchestration/editors/selftest.json --timeout 60 --since <epoch seconds before the first line>

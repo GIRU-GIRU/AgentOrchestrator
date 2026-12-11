@@ -41,8 +41,7 @@ public sealed class QueueFixesTests : IDisposable
     private long Position(string id)
     {
         using var db = h.Orch.connect();
-        var g = db.QueryOne("SELECT * FROM grants WHERE id=?", id)!;
-        return Orchestrator.queued_grants(db).TakeWhile(q => q.Str("id") != id).Count(q => Orchestrator.conflicts(Orchestrator.grant_resources(q), Orchestrator.grant_resources(g))) + 1;
+        return Orchestrator.queue_position(db, db.QueryOne("SELECT * FROM grants WHERE id=?", id)!);
     }
 
     private List<string> QueuedIds()
@@ -118,6 +117,7 @@ public sealed class QueueFixesTests : IDisposable
 
         var (code, output) = h.Cli(100, "reorder", "--id", PyStr.Head(ids[2], 8), "--to", "2", "--reason", "behind the head");
         Assert.Equal(0, code);
+        Assert.Contains("MOVED", output);
         Assert.DoesNotContain("already", output);
         Assert.Equal([ids[0], ids[2], ids[1]], QueuedIds());
         Assert.Equal(since, Grant(ids[0]).Real("claimable_since"));
@@ -226,6 +226,7 @@ public sealed class QueueFixesTests : IDisposable
         Assert.Equal(0, h.Env.LockedSnapshots);
         Assert.Contains("a waiter retries: database is locked", Journal());
         Assert.Equal("Deploy", Grant(id).Str("kind"));
+        Assert.StartsWith(PyStr.Head(id, 8), Assert.Single(h.Active("Deploy")).Str("id"));
     }
 
     [Fact]

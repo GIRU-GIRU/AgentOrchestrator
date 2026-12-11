@@ -174,22 +174,6 @@ public sealed partial class RecordingsStore
         }
     }
 
-    public IReadOnlyList<TakeInfo> ListTakes()
-    {
-        lock (gate)
-        {
-            return Infos(TakesDirectory);
-        }
-    }
-
-    public IReadOnlyList<TakeInfo> ListTrash()
-    {
-        lock (gate)
-        {
-            return Infos(TrashDirectory);
-        }
-    }
-
     public (WavAudio Audio, TakeSession Session)? LoadTake(string id)
     {
         lock (gate)

@@ -115,7 +115,7 @@ public sealed partial class Orchestrator
     /// A harness starts PIE from a script, so `pie_started` is usually 0 and the plugin's report is the evidence: no input in that editor just before a PIE
     /// came up, while this agent held the lane, means the agent started it.
     /// </summary>
-    private static string pie_verdict(DbRow g, PyDict? report)
+    internal static string pie_verdict(DbRow g, PyDict? report)
     {
         if (report is not null && report.Get("pie") is not true)
         {
@@ -186,7 +186,7 @@ public sealed partial class Orchestrator
         }
         if (output is null)
         {
-            // The shadow's editor never answers while orch.py's does: holding the lane here would only make the two disagree.
+            // A shadow copy's editor never answers while the real run's does: holding the lane here would only make the two disagree.
             if (_env.IsShadow)
             {
                 return true;

@@ -115,20 +115,21 @@ public sealed partial class Orchestrator
         return o.Int("pid") != 0 || state != "silent";
     }
 
+    internal static readonly Dictionary<string, string> AGENT_STATE_WORDS = new(StringComparer.Ordinal)
+    {
+        ["busy"] = "running a tool",
+        ["working"] = "working",
+        ["background"] = "running something in the background",
+        ["waiting-user"] = "waiting for its user",
+        ["idle"] = "idle",
+        ["silent"] = "not heard from",
+        ["hung"] = "a tool looks stuck",
+        ["stale-background"] = "an old background job is still running",
+    };
+
     private static string agent_state_words(string state)
     {
-        return state switch
-        {
-            "busy" => "running a tool",
-            "working" => "working",
-            "background" => "running something in the background",
-            "waiting-user" => "waiting for its user",
-            "idle" => "idle",
-            "silent" => "not heard from",
-            "hung" => "a tool looks stuck",
-            "stale-background" => "an old background job is still running",
-            _ => state,
-        };
+        return AGENT_STATE_WORDS.GetValueOrDefault(state, state);
     }
 
     private static Dictionary<string, string> live_sessions(Dictionary<string, DbRow> owners, Dictionary<string, string> states)
@@ -525,14 +526,19 @@ public sealed partial class Orchestrator
         return "Local\\AgentOrchDaemon-" + Convert.ToHexStringLower(hash)[..16];
     }
 
-    /// <summary>The background ticker. It exits when the exe's file time changes, so the next hook starts the new version.</summary>
+    /// <summary>
+    /// The background ticker. It exits when its own exe or the installed one changes (a new version was installed or synced), so
+    /// the next call through orch.cmd stages and starts the new version.
+    /// </summary>
     public int daemon(Func<bool>? keepRunning = null)
     {
         if (!_env.CreateNamedMutex(DaemonMutexName(_paths.StateDir)))
         {
             return 0;
         }
-        var codeMtime = _env.FileModifiedTime(_env.ExecutablePath);
+        var watched = new[] { _env.ExecutablePath, _paths.ShippedExe }.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var codeMtimes = watched.Select(_env.FileModifiedTime).ToList();
+        remove_old_run_copies();
         using var db = connect();
         var snap = SNAPSHOT();
         db.Tx(() =>
@@ -561,14 +567,49 @@ public sealed partial class Orchestrator
                 journal("", "daemon", "error: " + ExceptionRepr(exception));
             }
             _env.Sleep(DAEMON_PERIOD);
-            var current = _env.FileModifiedTime(_env.ExecutablePath);
-            if (current is not null && current != codeMtime)
+            var changed = watched.Select((path, i) => (Now: _env.FileModifiedTime(path), Then: codeMtimes[i])).Any(t => t.Now is not null && t.Now != t.Then);
+            if (changed)
             {
                 journal("", "daemon", "code changed; exiting so the next hook starts the new version");
                 return 0;
             }
         }
         return 0;
+    }
+
+    /// <summary>
+    /// A daemon run from a copy in RunDir deletes the other versions' folders once they are RUN_COPY_KEEP_SECONDS old. A folder whose
+    /// exe still runs (a long waiter of the old version) cannot be deleted and is tried again by the next daemon.
+    /// </summary>
+    private void remove_old_run_copies()
+    {
+        var own = PyPath.DirName(_env.ExecutablePath);
+        if (_env.IsSandbox || _env.IsShadow || PyPath.NormCase(PyPath.DirName(own)) != PyPath.NormCase(_paths.RunDir))
+        {
+            return;
+        }
+        try
+        {
+            foreach (var folder in Directory.GetDirectories(_paths.RunDir))
+            {
+                var age = now() - (Directory.GetLastWriteTimeUtc(folder) - DateTime.UnixEpoch).TotalSeconds;
+                if (PyPath.NormCase(folder) == PyPath.NormCase(own) || age < RUN_COPY_KEEP_SECONDS)
+                {
+                    continue;
+                }
+                try
+                {
+                    Directory.Delete(folder, true);
+                    journal("", "daemon", "removed old run copy " + Path.GetFileName(folder));
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     // ---------------------------------------------------------------- tasks & resurrection

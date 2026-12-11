@@ -80,7 +80,7 @@ public sealed class ProjectTests : IDisposable
         Assert.Contains("ENGINE CHECK: MyGame.uproject needs Unreal Engine 98.7", OrchHarness.Dump(res));
     }
 
-    /// <summary>orch_test.py's test_engine_check_finds_the_engine_the_project_asks_for, without the registry (it reads the real one).</summary>
+    /// <summary>orch_test.py's test_engine_check_finds_the_engine_the_project_asks_for, with no registry entry (EngineCheckTests passes a fake registry reader).</summary>
     [Fact]
     public void TheEngineCheckFindsTheEngineTheProjectAsksFor()
     {
@@ -94,29 +94,34 @@ public sealed class ProjectTests : IDisposable
         string? Get(string name) => env.GetValueOrDefault(name);
         var oldEngine = WriteEngine(Path.Combine(folder, "UE_old"), 98, 5);
         File.WriteAllText(launcher, "{\"InstallationList\": [{\"AppName\": \"UE_98.6\", \"InstallLocation\": " + PyJson.Dumps(oldEngine) + "}]}");
-        var (code, line) = EngineCheck.Check(project, Get);
+        var (code, line) = EngineCheck.Check(project, Get, NoRegistry);
         Assert.Equal(EngineCheck.EXIT_MISSING, code);
         Assert.Equal("ENGINE CHECK: MyGame.uproject needs Unreal Engine 98.6 and this machine does not have it (the Epic Games Launcher lists it at "
             + oldEngine + ", which holds Unreal Engine 98.5.0). Tell the user before any build, editor launch or asset save: install 98.6 from the "
             + "Epic Games Launcher (Library > Engine Versions > +) or set UE_ROOT to it, close any editor of the old version, then rebuild.", line);
         var newEngine = WriteEngine(Path.Combine(folder, "UE_new"), 98, 6, 1);
         File.WriteAllText(launcher, "{\"InstallationList\": [{\"AppName\": \"UE_98.6\", \"InstallLocation\": " + PyJson.Dumps(newEngine) + "}]}");
-        (code, line) = EngineCheck.Check(project, Get);
+        (code, line) = EngineCheck.Check(project, Get, NoRegistry);
         Assert.Equal((EngineCheck.EXIT_FOUND, "Engine OK: MyGame.uproject needs 98.6; Unreal Engine 98.6.1 is at " + newEngine + " (the Epic Games Launcher)."), (code, line));
-        Assert.Equal(newEngine, EngineCheck.EngineRoot(project, Get));
+        Assert.Equal(newEngine, EngineCheck.EngineRoot(project, Get, NoRegistry));
         File.Delete(launcher);
         var defaultFolder = WriteEngine(Path.Combine(programFiles, "Epic Games", "UE_98.6"), 98, 6);
-        Assert.Equal(defaultFolder, EngineCheck.EngineRoot(project, Get));
+        Assert.Equal(defaultFolder, EngineCheck.EngineRoot(project, Get, NoRegistry));
         env["UE_ROOT"] = oldEngine;
-        Assert.Equal(oldEngine, EngineCheck.EngineRoot(project, Get));
-        Assert.Equal(EngineCheck.EXIT_FOUND, EngineCheck.Check(project, Get).Code);
+        Assert.Equal(oldEngine, EngineCheck.EngineRoot(project, Get, NoRegistry));
+        Assert.Equal(EngineCheck.EXIT_FOUND, EngineCheck.Check(project, Get, NoRegistry).Code);
         env["UE_ROOT"] = Path.Combine(folder, "nothing");
-        Assert.Equal(defaultFolder, EngineCheck.EngineRoot(project, Get));
+        Assert.Equal(defaultFolder, EngineCheck.EngineRoot(project, Get, NoRegistry));
         File.WriteAllText(project, "{\"EngineAssociation\": \"{0000-ORCH-TEST}\"}");
-        Assert.Equal(EngineCheck.EXIT_MISSING, EngineCheck.Check(project, Get).Code);
+        Assert.Equal(EngineCheck.EXIT_MISSING, EngineCheck.Check(project, Get, NoRegistry).Code);
         File.WriteAllText(project, "{}");
-        Assert.Equal(EngineCheck.EXIT_UNKNOWN, EngineCheck.Check(project, Get).Code);
-        Assert.Equal(EngineCheck.EXIT_UNKNOWN, EngineCheck.Check(Path.Combine(folder, "None.uproject"), Get).Code);
+        Assert.Equal(EngineCheck.EXIT_UNKNOWN, EngineCheck.Check(project, Get, NoRegistry).Code);
+        Assert.Equal(EngineCheck.EXIT_UNKNOWN, EngineCheck.Check(Path.Combine(folder, "None.uproject"), Get, NoRegistry).Code);
+    }
+
+    private static string? NoRegistry(bool localMachine, string key, string name)
+    {
+        return null;
     }
 
     private static string WriteEngine(string folder, int major, int minor, int patch = 0)

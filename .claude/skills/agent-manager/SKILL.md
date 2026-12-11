@@ -34,7 +34,7 @@ The header's *skin* button switches the whole window's look live, with no restar
 | Skins | `Core/State/Skins.cs`, `wwwroot/css/skin-medieval-retro.css`, `fx.setSkin`; the icon: `App/SkinIcon.cs`, `Core/Windows/ShortcutIcons.cs`, `App/Icons/`, `tools/icon/make_skin_icon.py` |
 | SFX recorder | `SfxPanel.razor`, `wwwroot/js/sfx*.js`, `Core/Sfx/`, `SfxMcp/` |
 | Saved state | `Core/State/ManagerStore.cs` (`StoreData`, `AgentMark`, `ManagerSettings`) |
-| The C# port of `orch.py` (`orch.exe`) | `AgentManager.Orchestrator/` (library), `Orch/` (the AOT exe), `AgentManager.Orchestrator.Tests/`, `tools/orch-parity/`, `publish-orch.cmd` |
+| The orchestrator (`orch.exe`) | `AgentManager.Orchestrator/` (library), `Orch/` (the AOT exe), `AgentManager.Orchestrator.Tests/`, `publish-orch.cmd` (`--install`), `.claude/scripts/tests/orch_exe_test.py` |
 | Log, `live.json`; Windows APIs | `Core/Diagnostics/` (`AppLog`, `HubJournal`); `Core/Windows/` |
 | Page | `App/Components/Main.razor` (keys `HandleKey`, card menu `MenuFor`), `AgentCard.razor`, `Ascii.cs`, `wwwroot/css/app.css`, `wwwroot/js/fx.js` |
 
@@ -57,7 +57,7 @@ Tests: `AgentManager.Tests`, a file per area; `StateTests.cs` also holds the cha
 | The SFX recorder (`s`): capture, takes and clips, the SFX agent, the effect chain, export, the `sfx` export service, the game hand-off | [references/sfx-recorder.md](references/sfx-recorder.md) | touching `SfxPanel.razor`, `sfx.js`, `Core/Sfx`, `SfxMcp`, the agent's skill |
 | Switching the Claude and OpenAI accounts, *Add account*, sign-in results, testing without a real login | [references/accounts.md](references/accounts.md) | touching `ClaudeAccounts`, `CodexAccounts` or a sign-in |
 | Limits each CLI records, fetched usage, `AccountGuard`'s rules, Codex after a move, agents stopped on the limit, the usage panel (B) | [references/usage.md](references/usage.md) | touching `AccountGuard`, `AccountRules`, `LimitRecovery`, `UsageBoard` |
-| The orchestrator's C# port: shape, the contracts it keeps, the test switches it adds, its tests and goldens, the parity harness, where it is not faithful | [references/orchestrator-port.md](references/orchestrator-port.md) | touching `AgentManager.Orchestrator`, `Orch`, `tools/orch-parity`, or changing `orch.py` |
+| The orchestrator's code: shape, the contracts it keeps, how it is installed (the run copy, the daemon's handover), changing it, its tests and frozen goldens, where it is not faithful to the Python original | [references/orchestrator-port.md](references/orchestrator-port.md) | touching `AgentManager.Orchestrator`, `Orch`, `publish-orch.cmd` or `orch.cmd` |
 | `--screenshot`, scratch data, Neon cards from a scratch agy folder, fake agents, a real CLI with no window, measuring canvas work | [references/testing.md](references/testing.md) | testing anything |
 
 ## Read-only contract
@@ -80,9 +80,9 @@ Another program writes each of these: change a parser only against a real sample
 - **Claude transcripts** `<claude dir>/projects/<folder>/<sessionId>.jsonl`, subagents in `<sessionId>/subagents/agent-<id>.jsonl` + `.meta.json`. Sidechain lines are skipped in the main transcript only.
 - **Claude messages:** the sender has the `SendMessage` call; a receiver has a `queue-operation` / `enqueue` line holding `<cross-session-message>` or `<agent-message>` (a hand-back). Read the enqueue: a message that arrives mid-turn never becomes a `user` line.
 - **Codex rollouts** `<codex dir>/sessions/YYYY/MM/DD/rollout-*.jsonl`: time comes from `item_completed` timings, not line gaps (`HasItemTimings`); `request_user_input` blocks (red), `request_user_input_async` does not (yellow); `parent_thread_id` marks a subagent; review threads are ignored. Recency is the newest event read (`CodexSource.LastWrite`), never the file time, which the daemon keeps stale.
-- **Feed** `<project>/Saved/Orchestration/orch-status.json`, written by `write_status` in `orch.py`, read by `StatusFeed.Parse` and the editor plugin: add fields, never rename one.
+- **Feed** `<project>/Saved/Orchestration/orch-status.json`, written by `write_status` in `orch.exe`, read by `StatusFeed.Parse` and the editor plugin: add fields, never rename one.
 - **`orch.db`:** `inbox` (text from `cmd_msg` / `notify`, parsed by `InboxParser`), `grants` (`LaneMetrics`), `owners`, `tasks`, `meta` keys `channel_members:<work>`.
-- **Mirrors of `orch.py`:** `OrchestratorReader.Conflicts` = `conflicts`; `ActivityRules.UsesEditor` = `RX_EDITOR_RPC` + `mcp__unreal*`; card titles = `refresh_titles`; `BridgeRules.AstraJoinLine` matches `join_prompt` in `astra.py`; the lane activity the build bar reads = `grant_activity`.
+- **Mirrors of the orchestrator's rules:** `OrchestratorReader.Conflicts` = `conflicts`; `ActivityRules.UsesEditor` = `RX_EDITOR_RPC` + `mcp__unreal*`; card titles = `refresh_titles`; `BridgeRules.AstraJoinLine` matches `join_prompt` in `astra.py`; the lane activity the build bar reads = `grant_activity`.
 - **Layout:** the project is `StateDir/../..` (`AgentHub.ProjectOf`), where Send's fallback runs `.claude/scripts/orch.cmd`. An orchestrator is found from an agent's folder, `ORCH_STATE` or `OrchestratorDirs`.
 - **Codex windows:** the app-server daemon holds every rollout and Codex records no thread-to-window link, so the window is inferred, and a wrong one sends Raise, Send and Close to someone else. Read [references/codex-windows.md](references/codex-windows.md) before changing `CodexSource` or `CodexWindows`.
 

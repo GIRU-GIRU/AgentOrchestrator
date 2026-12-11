@@ -5,7 +5,7 @@ using AgentManager.Orchestrator.Py;
 namespace AgentManager.Orchestrator.Tests;
 
 /// <summary>
-/// The Python semantics the contracts depend on, against values Python 3.13 computed (Goldens/make_goldens.py): float repr,
+/// The Python semantics the contracts depend on, against values Python 3.13 computed (Goldens/PythonGoldens.cs, frozen): float repr,
 /// '%.1f', json.dumps and json.loads (including their error texts), subprocess.list2cmdline, ntpath.normcase and the daemon
 /// mutex name derived from it. A row Python and the port disagree on goes into KNOWN_DIFFERENCES with the difference, so
 /// it stays visible as a skip.

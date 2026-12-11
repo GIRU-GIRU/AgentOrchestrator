@@ -334,7 +334,7 @@ public sealed class MasterAgentState
     /// <summary>False once the user has closed him, across restarts of the manager, until they ask for a new one.</summary>
     public bool IsWanted { get; set; } = true;
 
-    /// <summary>Which agent he is. A state file from before the choice holds none, and he was a Claude then.</summary>
+    /// <summary>Which agent he is, as picked on New MASTER AGENT.</summary>
     public Model.AgentKind Kind { get; set; } = Model.AgentKind.Claude;
 
     /// <summary>A Codex's thread id is known only once his thread appears, so this is null while one starts.</summary>

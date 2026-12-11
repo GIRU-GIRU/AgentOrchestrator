@@ -1,4 +1,3 @@
-using AgentManager.Core.Accounts;
 using AgentManager.Core.Antigravity;
 using AgentManager.Core.Chat;
 using AgentManager.Core.Claude;
@@ -1064,11 +1063,6 @@ public sealed class AgentHub : IDisposable
         Changed?.Invoke();
     }
 
-    private bool IsUsersHold(string stateDir)
-    {
-        return Current.Orchestrators.FirstOrDefault(o => o.StateDir == stateDir)?.HoldOn == true;
-    }
-
     private static CommandResult RunCommand(string command, IReadOnlyList<string> arguments, string? cwd, TimeSpan timeout)
     {
         return CommandRunner.Run(command, arguments, cwd, timeout);
@@ -1126,7 +1120,7 @@ public sealed class AgentHub : IDisposable
 
     /// <summary>
     /// The windows open in the last Windows session that are not running again yet: not open in a window, and not being
-    /// relaunched headless by the orchestrator (orch.py also never relaunches a session already running), so no agent
+    /// relaunched headless by the orchestrator (the orchestrator also never relaunches a session already running), so no agent
     /// ever runs twice.
     /// </summary>
     public IReadOnlyList<OpenWindowRecord> PendingRestore()

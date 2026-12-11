@@ -3,7 +3,10 @@ using AgentManager.Orchestrator.Py;
 
 namespace AgentManager.Orchestrator.Tests;
 
-/// <summary>orch_test.py's helpers: reset, proc, kill, run_hook, bash, post, cli, denied, active, status_feed.</summary>
+/// <summary>
+/// The helpers of orch_test.py, the Python orchestrator's test file these tests replaced (a comment naming orch_test.py or orch.py means
+/// that original): reset, proc, kill, run_hook, bash, post, cli, denied, active, status_feed.
+/// </summary>
 internal sealed class OrchHarness : IDisposable
 {
     public const string BUILD = "\"C:/UE/Engine/Build/BatchFiles/Build.bat\" MyGameEditor Win64 Development -Project=\"C:/x/MyGame.uproject\" -waitmutex";

@@ -5,7 +5,6 @@ using AgentManager.Core.Accounts;
 using AgentManager.Core.Chat;
 using AgentManager.Core.Claude;
 using AgentManager.Core.Codex;
-using AgentManager.Core.Model;
 using AgentManager.Core.Transcripts;
 
 namespace AgentManager.Tests;

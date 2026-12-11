@@ -40,7 +40,9 @@ public sealed class GrantLifecycleTests : IDisposable
         var (buildCode, buildText) = h.Cli(200, "acquire", "--id", Id8(build), "--wait", "0");
         Assert.Equal(3, buildCode);
         Assert.Contains("WAITING #2", buildText);
-        Assert.Equal(0, h.Cli(300, "acquire", "--id", Id8(pie), "--wait", "0").Item1);
+        var (pieCode, pieText) = h.Cli(300, "acquire", "--id", Id8(pie), "--wait", "0");
+        Assert.Equal(0, pieCode);
+        Assert.Contains("GRANTED", pieText);
         Assert.Equal((2, "ORCHESTRATOR: no queued grant nosuch.\n"), h.Cli(100, "reorder", "--id", "nosuch", "--to", "1", "--reason", "x"));
     }
 

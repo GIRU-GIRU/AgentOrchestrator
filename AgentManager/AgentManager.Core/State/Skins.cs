@@ -25,7 +25,7 @@ public static class Skins
         new(STANDARD, "Standard", "the plain look", "#0B0F17"),
     ];
 
-    /// <summary>A missing or unknown id, from an older or newer build's state file, is the default look.</summary>
+    /// <summary>A missing or unknown id is the default look.</summary>
     public static Skin Of(string? id)
     {
         return ALL.FirstOrDefault(skin => skin.Id == id) ?? ALL[0];

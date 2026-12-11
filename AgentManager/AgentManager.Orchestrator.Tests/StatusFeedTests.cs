@@ -53,7 +53,7 @@ public sealed partial class StatusFeedTests : IDisposable
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1_900_000_017), feed.GeneratedAt);
     }
 
-    /// <summary>The steps make_goldens.py runs through orch.py, one for one.</summary>
+    /// <summary>The steps the goldens' generator ran through orch.py, one for one.</summary>
     private (string Held, string Released) RunScenario(bool releaseAfter = true)
     {
         h.RunHook(100, "UserPromptSubmit", new PyDict { ["prompt"] = "fix the menu", ["session_id"] = "s100", ["session_title"] = "Menu fix", ["cwd"] = @"C:\x" });
@@ -110,7 +110,7 @@ public sealed partial class StatusFeedTests : IDisposable
     [GeneratedRegex(@"\b[0-9a-f]{32}\b")]
     private static partial Regex Uuid();
 
-    /// <summary>make_goldens.py's normalize: uuid4 ids become placeholders in order of first appearance, writerPid becomes 0.</summary>
+    /// <summary>The goldens' normalisation: uuid4 ids become placeholders in order of first appearance, writerPid becomes 0.</summary>
     private static string Normalize(string text)
     {
         var ids = new Dictionary<string, string>(StringComparer.Ordinal);

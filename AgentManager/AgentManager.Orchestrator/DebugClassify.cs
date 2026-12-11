@@ -5,7 +5,7 @@ using AgentManager.Orchestrator.Py;
 namespace AgentManager.Orchestrator;
 
 /// <summary>
-/// `orch debug-classify` (not in orch.py; for the parity harness): each stdin line {"tool": ..., "input": {...}} becomes
+/// `orch debug-classify` (a test switch, never used by an agent): each stdin line {"tool": ..., "input": {...}} becomes
 /// {"category": ..., "kind": ..., "flags": {...}} on stdout, classified against an empty process snapshot. Touches no state.
 /// A line that makes the classifier throw prints the same object with empty results plus "error": the Python repr.
 /// </summary>

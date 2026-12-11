@@ -204,10 +204,10 @@ public static partial class BridgeRules
     [GeneratedRegex(@"^Run \S*orch\S* --as astra-(?<channel>[^\s…]+)")]
     private static partial Regex AstraJoinLine();
 
-    [GeneratedRegex(@"orch(?:\.cmd|\.py)\b[^|;&\n]*?\binbox\b(?:\s+(?!-)(?<work>[\w.-]+))?[^|;&\n]*?--wait", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"orch(?:\.cmd|\.exe)\b[^|;&\n]*?\binbox\b(?:\s+(?!-)(?<work>[\w.-]+))?[^|;&\n]*?--wait", RegexOptions.IgnoreCase)]
     private static partial Regex ListenPattern();
 
-    [GeneratedRegex(@"orch(?:\.cmd|\.py)\b[^|;&\n]*?\b(?:inbox\s+(?!-)(?<work>[a-z0-9][\w.:-]*)|msg\s+--to\s+(?<work>[a-z0-9][\w.:-]*))", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"orch(?:\.cmd|\.exe)\b[^|;&\n]*?\b(?:inbox\s+(?!-)(?<work>[a-z0-9][\w.:-]*)|msg\s+--to\s+(?<work>[a-z0-9][\w.:-]*))", RegexOptions.IgnoreCase)]
     private static partial Regex ChannelPattern();
 
     /// <summary>Every bridge channel a command reads or posts on (<c>inbox &lt;work&gt;</c>, <c>msg --to &lt;work&gt;</c>).</summary>

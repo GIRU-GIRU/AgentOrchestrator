@@ -6,27 +6,30 @@ using AgentManager.Orchestrator.Py;
 namespace AgentManager.Orchestrator.Core;
 
 /// <summary>
-/// A port of .claude/scripts/tools/engine_check.py, the part orch.py loads: engine_root (the engine folder the project asks
-/// for) and check (the ENGINE CHECK line). EngineAssociation resolves the way the engine's Windows desktop platform resolves
+/// The engine the project asks for, with the same rules as .claude/scripts/tools/engine_check.py (which the Python editor tools use):
+/// EngineRoot (the engine folder the project asks for) and Check (the ENGINE CHECK line). EngineAssociation resolves the way the engine's Windows desktop platform resolves
 /// it: a version such as "5.6" is the Launcher's UE_5.6 entry in LauncherInstalled.dat, then the old launcher's registry key,
 /// then the Launcher's default folder; any other name is a source build under HKCU\Software\Epic Games\Unreal Engine\Builds.
 /// Environment reads (UE_ROOT, ProgramData, ProgramFiles) go through the caller's getEnv, so tests can point them elsewhere.
 /// </summary>
 public static partial class EngineCheck
 {
+    /// <summary>A registry value: (HKLM rather than HKCU, key, value name) to the string, or null. Tests pass a fake.</summary>
+    public delegate string? RegistryReader(bool localMachine, string key, string name);
+
     public const int EXIT_FOUND = 0;
     public const int EXIT_MISSING = 1;
     public const int EXIT_UNKNOWN = 2;
 
-    private const string LEGACY_LAUNCHER_KEY = @"SOFTWARE\EpicGames\Unreal Engine";
-    private const string SOURCE_BUILDS_KEY = @"Software\Epic Games\Unreal Engine\Builds";
+    public const string LEGACY_LAUNCHER_KEY = @"SOFTWARE\EpicGames\Unreal Engine";
+    public const string SOURCE_BUILDS_KEY = @"Software\Epic Games\Unreal Engine\Builds";
     private const string LAUNCHER_DEFAULT_FOLDER = "the Launcher default folder";
 
     [GeneratedRegex(@"^\d+\.\d+$")]
     private static partial Regex VersionAssociation();
 
     /// <summary>The engine folder (the one holding Engine/) the project asks for, or null.</summary>
-    public static string? EngineRoot(string projectFile, Func<string, string?> getEnv)
+    public static string? EngineRoot(string projectFile, Func<string, string?> getEnv, RegistryReader? registry = null)
     {
         var overrideRoot = UeRoot(getEnv);
         if (overrideRoot is not null)
@@ -38,11 +41,11 @@ public static partial class EngineCheck
         {
             return null;
         }
-        return Locate(association, getEnv).Found?.Folder;
+        return Locate(association, getEnv, registry ?? RegistryValue).Found?.Folder;
     }
 
-    /// <summary>(exit code, the one line engine_check.py prints). Only EXIT_MISSING's line is ever shown by the orchestrator.</summary>
-    public static (int Code, string Line) Check(string projectFile, Func<string, string?> getEnv)
+    /// <summary>(exit code, the one line engine_check.py would print). Only EXIT_MISSING's line is ever shown by the orchestrator.</summary>
+    public static (int Code, string Line) Check(string projectFile, Func<string, string?> getEnv, RegistryReader? registry = null)
     {
         var name = Path.GetFileName(projectFile);
         object? data;
@@ -77,7 +80,7 @@ public static partial class EngineCheck
         {
             return (EXIT_UNKNOWN, "Engine check skipped: it reads the Windows engine registrations only; set UE_ROOT.");
         }
-        var (found, wrong) = Locate(association, getEnv);
+        var (found, wrong) = Locate(association, getEnv, registry ?? RegistryValue);
         if (found is not null)
         {
             return (EXIT_FOUND, "Engine OK: " + name + " needs " + association + "; Unreal Engine " + found.Value.Full + " is at " + found.Value.Folder + " (" + found.Value.Source + ").");
@@ -143,10 +146,10 @@ public static partial class EngineCheck
         return root.Length > 0 && EngineVersion(root) is not null ? root : null;
     }
 
-    private static ((string Folder, string Source, string Full)? Found, List<string> Wrong) Locate(string association, Func<string, string?> getEnv)
+    private static ((string Folder, string Source, string Full)? Found, List<string> Wrong) Locate(string association, Func<string, string?> getEnv, RegistryReader registry)
     {
         var isVersion = VersionAssociation().IsMatch(association);
-        var candidates = Registrations(association, getEnv);
+        var candidates = Registrations(association, getEnv, registry);
         if (isVersion)
         {
             var programFiles = getEnv("ProgramFiles");
@@ -174,18 +177,18 @@ public static partial class EngineCheck
         return (null, wrong);
     }
 
-    private static List<(string Source, string Folder)> Registrations(string association, Func<string, string?> getEnv)
+    private static List<(string Source, string Folder)> Registrations(string association, Func<string, string?> getEnv, RegistryReader registry)
     {
         var found = new List<(string, string)>();
         if (VersionAssociation().IsMatch(association))
         {
             found.AddRange(LauncherInstalls(getEnv).Where(i => i.App == "UE_" + association).Select(i => ("the Epic Games Launcher", i.Folder)));
-            if (RegistryValue(true, LEGACY_LAUNCHER_KEY + "\\" + association, "InstalledDirectory") is { Length: > 0 } legacy)
+            if (registry(true, LEGACY_LAUNCHER_KEY + "\\" + association, "InstalledDirectory") is { Length: > 0 } legacy)
             {
                 found.Add(("the old launcher registry key", legacy));
             }
         }
-        if (RegistryValue(false, SOURCE_BUILDS_KEY, association) is { Length: > 0 } build)
+        if (registry(false, SOURCE_BUILDS_KEY, association) is { Length: > 0 } build)
         {
             found.Add(("the source builds registry key", build));
         }

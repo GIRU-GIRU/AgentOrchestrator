@@ -6,7 +6,7 @@ namespace AgentManager.Orchestrator.Core;
 
 /// <summary>
 /// orch.py's command classification, regex for regex. Segments are split without regard to quoting
-/// and a reader as the first word skips its segment; both quirks are kept on purpose until parity is proven.
+/// and a reader as the first word skips its segment; both quirks are kept from orch.py on purpose (orchestrator-port.md, *Known fixes still to make*).
 /// </summary>
 public static partial class Classifier
 {

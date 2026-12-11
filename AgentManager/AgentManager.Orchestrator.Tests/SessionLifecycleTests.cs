@@ -6,7 +6,7 @@ namespace AgentManager.Orchestrator.Tests;
 /// <summary>
 /// The hook events that end or pause a session (orch.py hook 1614-1626) and the owner states they lead to (owner_state 485-513):
 /// SessionEnd parking and orphaning, the permission Notification and the user-wait tools, hung tools. Every expected
-/// summary is what orch.py printed for the same steps (Goldens/make_goldens.py).
+/// summary is what orch.py printed for the same steps (Goldens/PythonGoldens.cs, frozen).
 /// </summary>
 public sealed class SessionLifecycleTests : IDisposable
 {

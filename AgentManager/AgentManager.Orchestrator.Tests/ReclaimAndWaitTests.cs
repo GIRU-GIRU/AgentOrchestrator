@@ -241,6 +241,7 @@ public sealed class ReclaimAndWaitTests : IDisposable
 
         Assert.True(h.Env.Clock - started < 60);
         Assert.Equal(3, code);
+        Assert.True(text.All(char.IsAscii), "a piped stdout must not crash the waiter");
         Assert.Contains("Message from #6: that PIE is yours ?", text);
         Assert.Contains("WAITING #1", text);
         Assert.EndsWith("2 dropped.\n", text);
@@ -346,7 +347,9 @@ public sealed class ReclaimAndWaitTests : IDisposable
         Assert.Equal(3, code);
         Assert.Contains("PIE is running", inside);
         h.Advance(2);
-        Assert.Equal(0, h.Cli(100, "acquire", "--id", id8, "--wait", "0").Code);
+        (code, inside) = h.Cli(100, "acquire", "--id", id8, "--wait", "0");
+        Assert.Equal(0, code);
+        Assert.Contains("GRANTED", inside);
     }
 
     [Fact]
@@ -361,13 +364,17 @@ public sealed class ReclaimAndWaitTests : IDisposable
         Assert.Equal(0, code);
         Assert.StartsWith("ALLOWED", text);
         h.Post(100);
-        Assert.Equal(2, h.Cli(100, "guard", "--operation", "Work").Code);
+        (code, text) = h.Cli(100, "guard", "--operation", "Work");
+        Assert.Equal(2, code);
+        Assert.StartsWith("DENIED", text);
 
         h.Bash(100, EDITOR_CALL, new PyDict { ["run_in_background"] = true });
         h.Post(100);
         Assert.Equal(0, h.Cli(100, "guard", "--operation", "Work").Code);
         h.Advance(25);
-        Assert.Equal(2, h.Cli(100, "guard", "--operation", "Work").Code);
+        (code, text) = h.Cli(100, "guard", "--operation", "Work");
+        Assert.Equal(2, code);
+        Assert.StartsWith("DENIED", text);
 
         h.Reset();
         h.Cli(100, "acquire", "--kind", "Build", "--purpose", "A", "--wait", "0");
@@ -376,7 +383,31 @@ public sealed class ReclaimAndWaitTests : IDisposable
         Assert.Equal(2, other);
         Assert.Contains("held by", otherText);
         h.Cli(100, "finish", "--evidence", "done");
-        Assert.Equal(2, h.Cli(100, "guard", "--operation", "Work").Code);
+        (code, text) = h.Cli(100, "guard", "--operation", "Work");
+        Assert.Equal(2, code);
+        Assert.StartsWith("DENIED", text);
+    }
+
+    [Fact]
+    public void AWaiterThatEndedItsTurnKeepsItsGrant()
+    {
+        var id8 = QueueBuildBehindAPie();
+        h.RunHook(200, "Stop", new PyDict());
+        h.RunHook(200, "Stop", new PyDict { ["stop_hook_active"] = true });
+        h.Advance(Orchestrator.STOP_GRACE + 30);
+        h.Cli(200, "heartbeat");
+        h.Cli(100, "finish", "--evidence", "done");
+        var (code, text) = h.Cli(200, "acquire", "--id", id8, "--wait", "0");
+        Assert.Equal(0, code);
+        Assert.Contains("GRANTED", text);
+
+        h.Env.Kill(201);
+        h.Advance(6);
+        h.Tick();
+        Assert.Equal("active", State(id8));
+        h.Advance(Orchestrator.STOP_GRACE + 1);
+        h.Tick();
+        Assert.NotEqual("active", State(id8));
     }
 
     [Fact]

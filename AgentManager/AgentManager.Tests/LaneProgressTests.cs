@@ -246,7 +246,7 @@ public sealed class LaneProgressTests
     [Fact]
     public void ASyncShowsFilesDoneAndTheFileItIsOn()
     {
-        var progress = DepotSync.ReadProgress(SyncJson("running"), _ => true, START)!;
+        var progress = DepotSync.ReadProgress(SyncJson("running"), _ => true)!;
 
         Assert.Equal(ProgressKind.Sync, progress.Kind);
         Assert.Equal(ProgressOutcome.Running, progress.Outcome);
@@ -258,7 +258,7 @@ public sealed class LaneProgressTests
     [Fact]
     public void ASyncWhoseProcessDiedFailed()
     {
-        var progress = DepotSync.ReadProgress(SyncJson("running"), _ => false, START)!;
+        var progress = DepotSync.ReadProgress(SyncJson("running"), _ => false)!;
 
         Assert.Equal(ProgressOutcome.Failed, progress.Outcome);
         Assert.Equal("The sync stopped before it finished.", progress.Detail);
@@ -269,7 +269,7 @@ public sealed class LaneProgressTests
     public void AFailedSyncSaysOnlyItsOneSentence()
     {
         var json = SyncJson("failed", resolves: 1, codeChanged: 5).Replace("synced 56 files to 2367", "Level.umap was changed here without a checkout.", StringComparison.Ordinal);
-        var progress = DepotSync.ReadProgress(json, _ => false, START)!;
+        var progress = DepotSync.ReadProgress(json, _ => false)!;
 
         Assert.Equal(ProgressOutcome.Failed, progress.Outcome);
         Assert.Equal("Level.umap was changed here without a checkout.", progress.Detail);
@@ -278,13 +278,13 @@ public sealed class LaneProgressTests
     [Fact]
     public void ASucceededSyncThatStillLeftAResolveFailed()
     {
-        Assert.Equal(ProgressOutcome.Failed, DepotSync.ReadProgress(SyncJson("succeeded", resolves: 2), _ => false, START)!.Outcome);
+        Assert.Equal(ProgressOutcome.Failed, DepotSync.ReadProgress(SyncJson("succeeded", resolves: 2), _ => false)!.Outcome);
     }
 
     [Fact]
     public void ACodeOnlySyncSaysTheContentWaits()
     {
-        var progress = DepotSync.ReadProgress(SyncJson("succeeded", codeOnly: true, contentLeft: 4), _ => false, START)!;
+        var progress = DepotSync.ReadProgress(SyncJson("succeeded", codeOnly: true, contentLeft: 4), _ => false)!;
 
         Assert.Equal(ProgressOutcome.Succeeded, progress.Outcome);
         Assert.Contains("content waits", progress.What);
@@ -350,7 +350,7 @@ public sealed class LaneProgressTests
     [Fact]
     public void AnAgentsSyncTakesTheLaneHoldersName()
     {
-        var sync = DepotSync.ReadProgress(SyncJson("running", by: "an agent"), _ => true, START);
+        var sync = DepotSync.ReadProgress(SyncJson("running", by: "an agent"), _ => true);
         var lane = new LaneEntry("agent:claude:1", "Sync bot", "Sync", "why", START, 0, "syncing from p4");
 
         Assert.Equal("Sync bot", Assert.Single(LaneProgressRules.Combine(null, sync, lane, START)).By);
@@ -479,8 +479,8 @@ public sealed class LaneProgressTests
     {
         var syncLane = new LaneEntry("agent:claude:1", "Master", "Sync", "why", START, 0, "syncing from p4");
         var editorLane = new LaneEntry("agent:claude:1", "Parser", "Editor", "why", START, 0, "using the editor");
-        var running = DepotSync.ReadProgress(SyncJson("running"), _ => true, START);
-        var ended = DepotSync.ReadProgress(SyncJson("succeeded"), _ => false, START)!;
+        var running = DepotSync.ReadProgress(SyncJson("running"), _ => true);
+        var ended = DepotSync.ReadProgress(SyncJson("succeeded"), _ => false)!;
 
         Assert.True(LaneProgressRules.IsSyncGoingOn(syncLane, [], null, START));
         Assert.True(LaneProgressRules.IsSyncGoingOn(editorLane, [syncLane with { Position = 1 }], null, START));

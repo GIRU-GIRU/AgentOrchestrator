@@ -1,6 +1,5 @@
 using System.Text.RegularExpressions;
 using AgentManager.Core.Model;
-using AgentManager.Core.Transcripts;
 using AgentManager.Core.Windows;
 
 namespace AgentManager.Core.Accounts;

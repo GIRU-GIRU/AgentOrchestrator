@@ -645,7 +645,7 @@ public sealed class BridgeRulesTests
     [Theory]
     [InlineData(".claude/scripts/orch.cmd inbox parser-pull --wait 540", "parser-pull")]
     [InlineData("until out=$(.claude/scripts/orch.cmd inbox --wait 300); [ \"$out\" != \"inbox empty\" ]; do :; done", "*")]
-    [InlineData("python .claude/scripts/orch/orch.py inbox test-docs --wait 60", "test-docs")]
+    [InlineData("Saved/Orchestration/run/7/orch.exe inbox test-docs --wait 60", "test-docs")]
     [InlineData(".claude/scripts/orch.cmd inbox parser-pull", null)]
     [InlineData(".claude/scripts/orch.cmd msg --to parser-pull \"hi\"", null)]
     public void ListeningCommandsNameTheirChannel(string command, string? channel)

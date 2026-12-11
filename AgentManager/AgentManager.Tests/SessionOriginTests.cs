@@ -2,7 +2,6 @@ using System.Text.Json;
 using AgentManager.Core.Chat;
 using AgentManager.Core.Claude;
 using AgentManager.Core.Codex;
-using AgentManager.Core.Model;
 using AgentManager.Core.Orchestration;
 using Microsoft.Data.Sqlite;
 

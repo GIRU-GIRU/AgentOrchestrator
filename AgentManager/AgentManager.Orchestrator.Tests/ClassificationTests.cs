@@ -3,7 +3,7 @@ using AgentManager.Orchestrator.Py;
 
 namespace AgentManager.Orchestrator.Tests;
 
-/// <summary>orch_test.py test_classification and test_read_only_editor_queries, plus orch.py's own answers on real traffic.</summary>
+/// <summary>orch_test.py test_classification and test_read_only_editor_queries: how a tool call is classified.</summary>
 public sealed class ClassificationTests
 {
     private const string BUILD = OrchHarness.BUILD;
@@ -105,53 +105,5 @@ public sealed class ClassificationTests
         Assert.Equal("{\"category\": \"sync\", \"kind\": \"Sync\", \"flags\": {\"p4args\": [\"//stream/...\"], \"p4verb\": \"sync\"}}",
             DebugClassify.ClassifyLine("{\"tool\": \"Bash\", \"input\": {\"command\": \"p4 sync //stream/...\"}}", PROJECT));
         Assert.Equal("{\"category\": null, \"kind\": null, \"flags\": {}}", DebugClassify.ClassifyLine("{\"tool\": \"Read\", \"input\": {}}", PROJECT));
-    }
-
-    /// <summary>
-    /// The parity harness's golden file: orch.py's classify_tool on every distinct tool call in this machine's transcripts (local data,
-    /// never committed). The project is the repository root with this process's ORCH_UPROJECT, as classify_parity.py ran it.
-    /// </summary>
-    [Fact]
-    public void MatchesPythonOnRecordedTraffic()
-    {
-        var folder = Path.Combine(FindSolutionDir(), "tools", "orch-parity", "out");
-        var corpus = Path.Combine(folder, "corpus.jsonl");
-        var golden = Path.Combine(folder, "classify-python.jsonl");
-        var project = OrchProject.Find(Path.GetFullPath(Path.Combine(FindSolutionDir(), "..")), Environment.GetEnvironmentVariable);
-        if (!File.Exists(corpus) || !File.Exists(golden))
-        {
-            Assert.Skip("no parity corpus on this machine (tools/orch-parity/build_corpus.py and classify_parity.py make it)");
-        }
-        var inputs = File.ReadAllLines(corpus);
-        var expected = File.ReadAllLines(golden);
-        Assert.Equal(inputs.Length, expected.Length);
-        var mismatches = new List<string>();
-        for (var i = 0; i < inputs.Length; i++)
-        {
-            var got = Canonical(DebugClassify.ClassifyLine(inputs[i], project));
-            if (got != Canonical(expected[i]))
-            {
-                mismatches.Add(inputs[i] + " => " + got + " (python " + expected[i] + ")");
-            }
-        }
-        Assert.True(mismatches.Count == 0, mismatches.Count + " of " + inputs.Length + " differ, first: " + mismatches.FirstOrDefault());
-    }
-
-    private static string Canonical(string line)
-    {
-        var d = (PyDict)PyJson.Loads(line)!;
-        return PyJson.Dumps(d.Get("category")) + "|" + PyJson.Dumps(d.Get("kind")) + "|" + PyJson.Dumps(d.Get("flags"));
-    }
-
-    private static string FindSolutionDir()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-        {
-            if (File.Exists(Path.Combine(dir.FullName, "AgentManager.sln")))
-            {
-                return dir.FullName;
-            }
-        }
-        return AppContext.BaseDirectory;
     }
 }

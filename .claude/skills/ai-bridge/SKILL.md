@@ -5,7 +5,7 @@ description: The AI bridge - agents of any model messaging each other through th
 
 # The AI bridge
 
-Agents on one job talk through the orchestrator's inbox (`cmd_msg`, `join_channel` in `.claude/scripts/orch/orch.py`); anything that can run `.claude/scripts/orch.cmd` from the project root takes part. Send only what the other agent cannot go on without (`orchestration.md`, *Talk only when needed*): one brief, one result, a question only when stuck.
+Agents on one job talk through the orchestrator's inbox (`cmd_msg`, `join_channel` in `orch.exe`, `AgentManager.Orchestrator/Orchestrator.Hooks.cs`); anything that can run `.claude/scripts/orch.cmd` from the project root takes part. Send only what the other agent cannot go on without (`orchestration.md`, *Talk only when needed*): one brief, one result, a question only when stuck.
 
 | Command | Does |
 |---|---|

@@ -1,6 +1,4 @@
 using System.Text.Json;
-using AgentManager.Core.Accounts;
-using AgentManager.Core.Windows;
 using AgentManager.Core.Transcripts;
 
 namespace AgentManager.Core.Orchestration;
@@ -76,7 +74,7 @@ public static class DepotSync
     /// The progress file <c>sync.py</c> rewrites after each batch; a run whose process has gone without saying how it ended failed. A failure's
     /// line is <c>sync.py</c>'s <c>summary</c> as it wrote it, one short sentence naming the file.
     /// </summary>
-    public static LaneProgress? ReadProgress(string json, Func<int, bool> isAlive, DateTimeOffset now)
+    public static LaneProgress? ReadProgress(string json, Func<int, bool> isAlive)
     {
         try
         {

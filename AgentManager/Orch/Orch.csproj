@@ -7,13 +7,10 @@
     <PublishAot>true</PublishAot>
     <InvariantGlobalization>true</InvariantGlobalization>
     <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <!-- orch.exe links the runtime in, so it pins a runtime past the advisory NuGet audit reports as NU1903 (fixed in 10.0.14) instead of
+         the SDK's bundled one; the AOT compiler follows this version. -->
+    <RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>
   </PropertyGroup>
-
-  <!-- The SDK's implicit ILCompiler is 10.0.12, which NuGet audit flags (NU1903); 10.0.14 is the first fixed build. An explicit
-       PackageReference breaks the AOT publish, so the SDK's own pack entry is moved instead. -->
-  <ItemGroup>
-    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerPackVersion="10.0.14" />
-  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\AgentManager.Orchestrator\AgentManager.Orchestrator.csproj" />

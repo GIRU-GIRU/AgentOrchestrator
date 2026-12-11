@@ -151,9 +151,12 @@ internal sealed class FakeEnvironment : OrchEnvironment
         return Claude;
     }
 
+    /// <summary>Per-path file times; any other path reads as ExeTime.</summary>
+    public Dictionary<string, double?> FileTimes { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public override double? FileModifiedTime(string path)
     {
-        return ExeTime;
+        return FileTimes.TryGetValue(path, out var time) ? time : ExeTime;
     }
 
     public override byte[] ReadStdin()

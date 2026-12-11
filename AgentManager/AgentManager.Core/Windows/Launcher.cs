@@ -144,7 +144,7 @@ public static class Launcher
         }
 
         var hasEnded = false;
-        foreach (var child in processes.All.Where(entry => entry.ParentPid == shell.Pid && !CONSOLE_HOSTS.Contains(entry.Exe)))
+        foreach (var child in processes.Children(shell.Pid).Where(entry => !CONSOLE_HOSTS.Contains(entry.Exe)))
         {
             try
             {

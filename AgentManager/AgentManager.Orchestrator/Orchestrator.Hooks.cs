@@ -680,7 +680,7 @@ public sealed partial class Orchestrator
     }
 
     /// <summary>
-    /// The ENGINE CHECK line from EngineCheck (tools/engine_check.py) when this machine lacks the engine the project asks for (someone
+    /// The ENGINE CHECK line from EngineCheck when this machine lacks the engine the project asks for (someone
     /// upgraded the engine and this machine has not installed it yet), else "". Best effort: nothing in it may stop a session starting.
     /// </summary>
     internal string engine_check_line()

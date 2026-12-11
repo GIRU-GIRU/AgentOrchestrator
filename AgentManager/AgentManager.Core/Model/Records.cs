@@ -125,7 +125,7 @@ public sealed record ChatMessage(
     string Text,
     int Recipients = 1);
 
-/// <param name="Activity">What the holder is doing in the feed's words (<c>grant_activity</c> in orch.py: "building", "syncing from p4", ...).</param>
+/// <param name="Activity">What the holder is doing in the feed's words (<c>grant_activity</c> in the orchestrator: "building", "syncing from p4", ...).</param>
 public sealed record LaneEntry(string Owner, string Name, string Kind, string Purpose, DateTimeOffset Since, int Position, string Activity = "");
 
 public sealed record OrchestratorView(

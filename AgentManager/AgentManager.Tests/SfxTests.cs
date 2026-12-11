@@ -198,7 +198,7 @@ public sealed class SfxTests : IDisposable
         var second = store.SaveTake(samples, RATE, new TakeSession { At = at.AddMinutes(1) });
         var loaded = store.LoadTake(first.Id);
 
-        Assert.Equal([second.Id, first.Id], store.ListTakes().Select(t => t.Id));
+        Assert.Equal([second.Id, first.Id], store.ListLibrary().Takes.Select(t => t.Id));
         Assert.Equal(1.0, first.Seconds, 3);
         Assert.Equal(1, first.Clips);
         Assert.NotNull(loaded);
@@ -219,7 +219,7 @@ public sealed class SfxTests : IDisposable
 
         Assert.NotEqual(first.Id, second.Id);
         Assert.EndsWith("-2", second.Id);
-        Assert.Equal(2, store.ListTakes().Count);
+        Assert.Equal(2, store.ListLibrary().Takes.Count);
     }
 
     [Fact]
@@ -230,14 +230,14 @@ public sealed class SfxTests : IDisposable
 
         store.TrashTake(take.Id);
 
-        Assert.Empty(store.ListTakes());
-        Assert.Single(store.ListTrash());
+        Assert.Empty(store.ListLibrary().Takes);
+        Assert.Single(store.ListLibrary().Trash);
         Assert.True(File.Exists(Path.Combine(store.TrashDirectory, take.Id + ".wav")));
 
         store.RestoreTake(take.Id);
 
-        Assert.Single(store.ListTakes());
-        Assert.Empty(store.ListTrash());
+        Assert.Single(store.ListLibrary().Takes);
+        Assert.Empty(store.ListLibrary().Trash);
     }
 
     [Fact]
@@ -309,7 +309,7 @@ public sealed class SfxTests : IDisposable
 
         store.TrashTake(take.Id);
 
-        Assert.Equal(("Wight", "pain"), (store.ListTrash().Single().Character, store.ListTrash().Single().Folder));
+        Assert.Equal(("Wight", "pain"), (store.ListLibrary().Trash.Single().Character, store.ListLibrary().Trash.Single().Folder));
         store.RestoreTake(take.Id);
         File.Delete(store.CharactersFile);
         var library = store.ListLibrary();
@@ -721,7 +721,7 @@ public sealed class SfxTests : IDisposable
 
     private static (string Character, string Folder) Place(RecordingsStore store, string id)
     {
-        var take = store.ListTakes().Single(t => t.Id == id);
+        var take = store.ListLibrary().Takes.Single(t => t.Id == id);
         return (take.Character, take.Folder);
     }
 

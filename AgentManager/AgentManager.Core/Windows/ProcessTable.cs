@@ -159,6 +159,21 @@ public sealed class ProcessTable
         }
     }
 
+    /// <summary>
+    /// The processes <paramref name="pid"/> started. A parent id outlives its process and Windows hands the number on, so a process
+    /// started before <paramref name="pid"/>, or whose start cannot be read, is some earlier parent's child and never counts.
+    /// </summary>
+    public IEnumerable<ProcessEntry> Children(int pid)
+    {
+        var parentStart = StartTime(pid);
+        if (parentStart <= 0)
+        {
+            return [];
+        }
+
+        return byPid.Values.Where(entry => entry.ParentPid == pid && entry.Pid != pid && StartTime(entry.Pid) >= parentStart).ToList();
+    }
+
     /// <summary>Creation time as a FILETIME (100 ns ticks since 1601), or 0 when the process cannot be opened.</summary>
     public long StartTime(int pid)
     {

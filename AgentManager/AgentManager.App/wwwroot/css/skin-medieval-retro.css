@@ -36,12 +36,8 @@ html[data-skin="medieval-retro"] {
     --mr-tab: #333333;
     --mr-gold: #bb9944;
     --mr-gold-dim: #775522;
-    --mr-iron: #888899;
-    --mr-iron-light: #bbbbcc;
     --mr-iron-dim: #444455;
-    --mr-steel: #a7aeb8;
     --mr-horn-tip: #dcc29a;
-    --mr-rule: #888888;
     --mr-display: "Cinzel", "Cascadia Mono", serif;
     /* A manuscript's double rule: a gold hairline inside an iron one, flat lines only. */
     --mr-double: inset 0 0 0 1px var(--mr-ground), inset 0 0 0 2px color-mix(in srgb, var(--mr-gold-dim) 70%, transparent);

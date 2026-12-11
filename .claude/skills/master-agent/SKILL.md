@@ -18,7 +18,7 @@ You run the orchestrator for the user. There is one of you, a Claude or a Codex 
 5. **Message an agent only when it cannot go on without it**: what it holds, for how long, who waits, the exact command, and no reply asked for that you do not need. Ask politely and give the reason. A Claude Master Agent uses `SendMessage`, which the user reads in the manager's chat panel; one held for the receiver's approval has not arrived.
 6. **Stay off the lane.** The feed, `orch.db` and transcripts need no grant; take one only briefly and `finish` it in the same step.
 7. **The user's hold is theirs**: `hold on/off` only when they asked in chat, with `--user-asked`.
-8. **Orchestrator changes**: patch a copy and run its tests first (`orchestration.md`, *Changing orch.py*). A bug fix or something the user asked for, just do; a new rule on agents goes to the user first, with its measured size.
+8. **Orchestrator changes**: pass both orchestrator test suites before installing a new `orch.exe` (`orchestration.md`, *Changing the orchestrator*). A bug fix or something the user asked for, just do; a new rule on agents goes to the user first, with its measured size.
 9. **Measure**: a before and after from `bench.py`; an estimate says it is one.
 10. **Verify your own work under real conditions** (a real editor close, not a compile; a capture of the panel, not "please look"), with a check that can see failure. Never hand the user a checklist; unit tests are not enough.
 11. **A blocker that reaches you is yours to clear in that turn, at any hour**. Tell the user after, in a line; pass on only what only they can do; then fix the cause.

@@ -63,7 +63,7 @@ READ_ONLY_HEADER_CHARS = 2000
 SCRIPT_SUFFIXES = ('.py', '.sh', '.ps1', '.bat', '.cmd')
 PYTHON_PROGRAMS = {'python', 'python3', 'python.exe', 'python3.exe', 'py', 'py.exe'}
 SHELL_PROGRAMS = {'bash', 'bash.exe', 'sh', 'sh.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe', 'cmd', 'cmd.exe'}
-ORCH_SCRIPTS = {'orch.cmd', 'orch.py', 'orch_engine.py', 'orch_shadow.py'}
+ORCH_SCRIPTS = {'orch.cmd', 'orch.exe'}
 BUILD_PROGRAMS = {'build.bat', 'unrealbuildtool', 'unrealbuildtool.exe', 'unrealbuildtool.dll'}
 SKIP_WORDS = {'if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', '!', 'time', 'nohup', 'exec', 'env', 'command',
 	'call', 'export', 'try', 'catch', 'finally', '&', '[void]', 'source', '.'}

@@ -5,7 +5,7 @@ namespace AgentManager.Core.Transcripts;
 
 public static partial class ActivityRules
 {
-    [GeneratedRegex(@"orch(\.cmd|\.py)\b.*\b(acquire|hold\s+wait)\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"orch(\.cmd|\.exe)\b.*\b(acquire|hold\s+wait)\b", RegexOptions.IgnoreCase)]
     private static partial Regex LaneWait();
 
     [GeneratedRegex(@"\bdotnet\s+test\b|\bpytest\b|RunTests|ue_python\.py|UnrealEditor(-Cmd)?(\.exe)?""?\s.*\s-(game|server)\b|\bnpm\s+(run\s+)?test\b|\bcargo\s+test\b|\bgo\s+test\b|playwright|_test\.py\b|harness|\bvitest\b|\bjest\b|\b\w+(Client|Server)(-Win64-\w+)?\.exe\b", RegexOptions.IgnoreCase)]
@@ -56,7 +56,7 @@ public static partial class ActivityRules
         };
     }
 
-    /// <summary>The calls the orchestrator classifies as talking to the running editor (<c>RX_EDITOR_RPC</c> and <c>mcp__unreal*</c> in orch.py).</summary>
+    /// <summary>The calls the orchestrator classifies as talking to the running editor (<c>RX_EDITOR_RPC</c> and <c>mcp__unreal*</c> in the orchestrator).</summary>
     public static bool UsesEditor(string name, string? command)
     {
         if (name.StartsWith("mcp__unreal", StringComparison.OrdinalIgnoreCase))

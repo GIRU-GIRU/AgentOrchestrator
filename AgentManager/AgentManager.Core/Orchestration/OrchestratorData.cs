@@ -24,12 +24,12 @@ public sealed record StatusAgent(string Owner, string Kind, int Pid, string Sess
 
 public sealed record StatusTask(string Id, string Owner, string Title, string State, string NextStep, string BlockedOn, DateTimeOffset? Updated, string Why = "");
 
-/// <summary>An inbox row its owner has not had yet (<c>delivered</c> is not 1, as <c>drain_inbox</c> in orch.py reads it): <paramref name="Owner"/> is the recipient.</summary>
+/// <summary>An inbox row its owner has not had yet (<c>delivered</c> is not 1, as the orchestrator's <c>drain_inbox</c> reads it): <paramref name="Owner"/> is the recipient.</summary>
 public sealed record UnreadMail(long Id, string Owner, DateTimeOffset At, string? SenderOwner, string? SenderName, string? Work);
 
 /// <summary>
 /// The orchestrator's live feed, <c>Saved/Orchestration/orch-status.json</c>. Its field names are a contract with
-/// <c>write_status</c> in orch.py (and the editor panel's parser): a renamed field reads as its default here.
+/// the orchestrator's <c>write_status</c> (and the editor panel's parser): a renamed field reads as its default here.
 /// </summary>
 public sealed record StatusFeed(
     DateTimeOffset GeneratedAt,
@@ -99,7 +99,7 @@ public enum InboxKind
 
 public sealed record InboxMessage(InboxKind Kind, string? SenderName, string? SenderOwner, string? Work, string Body);
 
-/// <summary>Reads the text <c>cmd_msg</c> and <c>notify</c> in orch.py put into an inbox row.</summary>
+/// <summary>Reads the text the orchestrator's <c>cmd_msg</c> and <c>notify</c> put into an inbox row.</summary>
 public static partial class InboxParser
 {
     [GeneratedRegex(@"^Message on (?<work>\S+) from (?<name>.*?) ?\[(?<owner>[^\]]+)\]:\r?\n(?<body>.*)$", RegexOptions.Singleline)]
