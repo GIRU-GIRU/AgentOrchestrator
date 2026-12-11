@@ -32,6 +32,10 @@ STATUS_PATH = os.path.join(STATE_DIR, 'orch-status.json')
 EVENTS_PATH = os.path.join(STATE_DIR, 'orch-events.log')
 HOOK_FIELDS_PATH = os.path.join(STATE_DIR, 'orch-hook-fields.log')
 RESUME_DIR = os.path.join(STATE_DIR, 'resume')
+# Which orchestrator answers: Saved/Orchestration/engine says `csharp` while the C# port (orch.exe) does; orch_engine.py writes it.
+ENGINE_PATH = os.path.join(STATE_DIR, 'engine')
+CSHARP_EXE = os.path.join(HERE, 'bin', 'orch.exe')
+ENGINE_CHECK_PATH = os.path.join(HERE, '..', 'tools', 'engine_check.py')
 # The test suite sets it for the copies of this file it runs: they then never kill a process, talk to an editor, or start the daemon or a session.
 SANDBOX = bool(os.environ.get('ORCH_SANDBOX'))
 UBT_LOG_DIR = os.path.join(os.environ.get('LOCALAPPDATA') or '', 'UnrealBuildTool')
@@ -176,36 +180,32 @@ def deploy_pattern():
 	return re.compile(DEFAULT_DEPLOY_PATTERN, re.I)
 
 
-def registry_engine_roots(association):
-	"""A launcher install is HKLM SOFTWARE\\EpicGames\\Unreal Engine\\<version>; a registered source build is a value of HKCU Software\\Epic Games\\Unreal Engine\\Builds."""
-	try:
-		import winreg
-	except ImportError:
-		return []
-	found = []
-	for hive, key, value in ((winreg.HKEY_CURRENT_USER, 'Software\\Epic Games\\Unreal Engine\\Builds', association),
-			(winreg.HKEY_LOCAL_MACHINE, 'SOFTWARE\\EpicGames\\Unreal Engine\\' + association, 'InstalledDirectory')):
+_ENGINE_CHECK = []
+
+
+def engine_check_module():
+	"""tools/engine_check.py, loaded once, or None. It finds the engine the project asks for, so nothing here names an engine version."""
+	if not _ENGINE_CHECK:
 		try:
-			with winreg.OpenKey(hive, key) as handle:
-				found.append(winreg.QueryValueEx(handle, value)[0])
-		except OSError:
-			pass
-	return found
+			import importlib.util
+			spec = importlib.util.spec_from_file_location('orch_engine_check', os.path.abspath(ENGINE_CHECK_PATH))
+			module = importlib.util.module_from_spec(spec)
+			spec.loader.exec_module(module)
+			_ENGINE_CHECK.append(module)
+		except Exception:
+			_ENGINE_CHECK.append(None)
+	return _ENGINE_CHECK[0]
 
 
 def engine_roots():
-	"""Engine folders to look in, best first: UE_ROOT, then the engine the project's EngineAssociation names, then the launcher's default folder for it."""
+	"""Engine folders to look in, best first: UE_ROOT, then the engine the project's EngineAssociation names (tools/engine_check.py)."""
 	roots = [os.environ.get('UE_ROOT') or '']
-	association = ''
-	try:
-		with open(UPROJECT, encoding='utf-8-sig') as f:
-			association = json.load(f).get('EngineAssociation') or ''
-	except (OSError, ValueError, AttributeError):
-		pass
-	if association and isinstance(association, str):
-		roots += registry_engine_roots(association)
-		if os.environ.get('ProgramFiles'):
-			roots.append(os.path.join(os.environ['ProgramFiles'], 'Epic Games', 'UE_' + association))
+	module = engine_check_module()
+	if module and UPROJECT:
+		try:
+			roots.append(module.engine_root(UPROJECT) or '')
+		except Exception:
+			pass
 	return [r for r in roots if r]
 
 
@@ -2161,6 +2161,20 @@ def ensure_daemon(db, snap):
 			continue
 
 
+def csharp_engine():
+	"""The C# orchestrator's exe while Saved/Orchestration/engine says `csharp` (orch_engine.py writes it), else None. The
+	switch is one file, so a rollback is one switch too. A second line names another exe."""
+	try:
+		with open(ENGINE_PATH, encoding='utf-8-sig') as f:
+			lines = [line.strip() for line in f.read().splitlines() if line.strip()]
+	except OSError:
+		return None
+	if not lines or lines[0].lower() != 'csharp':
+		return None
+	exe = lines[1] if len(lines) > 1 else CSHARP_EXE
+	return exe if os.path.isfile(exe) else None
+
+
 def daemon():
 	mutex = None
 	if os.name == 'nt':
@@ -2189,6 +2203,9 @@ def daemon():
 		except Exception as exc:
 			journal('', 'daemon', 'error: %r' % (exc,))
 		time.sleep(DAEMON_PERIOD)
+		if csharp_engine():
+			journal('', 'daemon', 'the C# orchestrator took over (engine switch); exiting so its own daemon runs')
+			return 0
 		try:
 			if os.path.getmtime(os.path.abspath(__file__)) != code_mtime:
 				journal('', 'daemon', 'code changed; exiting so the next hook starts the new version')
@@ -2549,18 +2566,16 @@ def engine_path_clash(cmd):
 
 
 def engine_check_line():
-	"""An ENGINE CHECK warning when this machine has none of the engine folders the project's EngineAssociation can name (someone
-	upgraded the engine and this machine has not installed it yet), else ''. Best effort: nothing in it may stop a session starting."""
-	if SANDBOX:
+	"""The ENGINE CHECK warning from tools/engine_check.py when this machine lacks the engine the project asks for (someone upgraded
+	the engine and this machine has not installed it yet), else ''. Best effort: nothing in it may stop a session starting."""
+	if SANDBOX or not UPROJECT:
 		return ''
 	try:
-		association = project_association()
-		if not association:
+		module = engine_check_module()
+		if not module:
 			return ''
-		if any(os.path.isdir(os.path.join(root, 'Engine', 'Binaries')) for root in engine_roots()):
-			return ''
-		return ('ENGINE CHECK: %s.uproject asks for engine %s, which this machine does not have. Tell the user before any build, '
-			'editor launch or asset save; they install that engine (or set UE_ROOT) first.' % (PROJECT_NAME, association))
+		code, line = module.check(UPROJECT)
+		return line if code == module.EXIT_MISSING else ''
 	except Exception:
 		return ''
 
@@ -3531,4 +3546,18 @@ def run_command(args):
 
 
 if __name__ == '__main__':
-	sys.exit(main())
+	ENGINE = None if SANDBOX else csharp_engine()
+	if ENGINE:
+		# The C# orchestrator answers; its own daemon replaces this one, so a Python daemon start is dropped.
+		if sys.argv[1:2] == ['daemon']:
+			sys.exit(0)
+		sys.exit(subprocess.call([ENGINE] + sys.argv[1:], stdin=sys.stdin or subprocess.DEVNULL, stdout=sys.stdout or subprocess.DEVNULL,
+			stderr=sys.stderr or subprocess.DEVNULL))
+	# The C# port's shadow run (orch_shadow.py) is off unless Saved/Orchestration/shadow/on exists; without the module this is plain main().
+	try:
+		import orch_shadow
+	except Exception:
+		orch_shadow = None
+	if orch_shadow is None or SANDBOX:
+		sys.exit(main())
+	sys.exit(orch_shadow.run(main, sys.argv[1:], STATE_DIR, DB_PATH, PROJECT))

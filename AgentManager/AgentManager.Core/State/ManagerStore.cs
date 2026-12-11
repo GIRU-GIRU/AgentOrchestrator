@@ -41,6 +41,9 @@ public sealed class ManagerSettings
     /// <summary>The look picked in the header's skin menu, an id from <see cref="Skins"/>; read it through <see cref="Skins.Of"/>.</summary>
     public string Skin { get; set; } = Skins.DEFAULT;
 
+    /// <summary>Move the login when an account runs out of usage (<see cref="Accounts.AccountGuard"/>). On by default; the account menu turns it off.</summary>
+    public bool AutoSwitchAccounts { get; set; } = true;
+
     /// <summary>The order agents arrived in, which numbers them and places a card brought back with ctrl+z. Where a card sits is <see cref="CanvasState"/>.</summary>
     public List<string> ManualOrder { get; set; } = [];
 
@@ -319,6 +322,8 @@ public sealed class StoreData
     public MasterAgentState MasterAgent { get; set; } = new();
 
     public StatsBook Stats { get; set; } = new();
+
+    public Accounts.AccountBook Accounts { get; set; } = new();
 
     public CanvasState Canvas { get; set; } = new();
 }

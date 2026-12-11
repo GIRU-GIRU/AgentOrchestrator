@@ -707,38 +707,6 @@ public sealed class SfxTests : IDisposable
         Assert.Contains("zombie voice", File.ReadAllText(Assert.Single(Directory.GetFiles(store.ConversationsDirectory))));
     }
 
-    [Fact]
-    public void TheOldSharedVoiceGoesToTheCharacterItLastExportedFor()
-    {
-        var store = new RecordingsStore(directory);
-        var king = store.SaveTake(Room(1.0), RATE, new TakeSession { At = DateTimeOffset.Now.AddHours(-1), Character = "Zombie King" }).Id;
-        store.SaveTake(Room(1.0), RATE, new TakeSession { At = DateTimeOffset.Now, Character = "Wraith" });
-        File.WriteAllText(store.ConversationFile, $$"""[{"said":"nasty evil ghost man","recipe":{"pitch":-2},"pendingTake":"{{king}}"}]""");
-
-        var adopted = store.AdoptSharedVoice(new Dictionary<string, double> { ["pitch"] = -3 });
-
-        Assert.Equal("Zombie King", adopted);
-        Assert.False(File.Exists(store.ConversationFile));
-        Assert.Equal("nasty evil ghost man", Assert.Single(store.LoadConversation("Zombie King")).Said);
-        Assert.Equal(-3, store.LoadKnobs("Zombie King")["pitch"]);
-        Assert.Null(store.AdoptSharedVoice(new Dictionary<string, double>()));
-    }
-
-    [Fact]
-    public void AnOldSharedVoiceWithNoExportGoesToTheNewestTakesCharacterAndNeverOverAVoice()
-    {
-        var store = new RecordingsStore(directory);
-        store.SaveTake(Room(1.0), RATE, new TakeSession { At = DateTimeOffset.Now, Character = "Wraith" });
-        store.SaveConversation("Wraith", [new SfxAgentTurn { Said = "wraith voice" }]);
-        File.WriteAllText(store.ConversationFile, """[{"said":"made before"}]""");
-
-        Assert.Null(store.AdoptSharedVoice(new Dictionary<string, double>()));
-
-        Assert.Equal("wraith voice", Assert.Single(store.LoadConversation("Wraith")).Said);
-        Assert.False(File.Exists(store.ConversationFile));
-        Assert.Contains("made before", File.ReadAllText(Assert.Single(Directory.GetFiles(store.ConversationsDirectory))));
-    }
-
     [Theory]
     [InlineData("C:\\Users\\me\\AppData\\Local\\AgentManager\\SfxAgent", true)]
     [InlineData("c:/users/me/appdata/local/agentmanager/sfxagent/", true)]

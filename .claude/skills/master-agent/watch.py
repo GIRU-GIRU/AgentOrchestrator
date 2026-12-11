@@ -82,11 +82,18 @@ USER_AT_KEYBOARD_SECONDS = 300
 # A job the user gates on "when all the agents are done" has no lane event to wake for.
 ALL_IDLE_SECONDS = 600
 BUSY_STATES = ('Working', 'UsingEditor', 'LaneBlocked')
-# The tools agents drive outside the editor. One left holding tens of GB for hours starves the whole PC.
-AGENT_TOOL_EXES = ('blender.exe', 'maya.exe', 'mayapy.exe')
+# The tools agents drive outside the editor. One left holding tens of GB for hours starves the whole PC; Cascadeur's own
+# memory limit setting does not stop it.
+AGENT_TOOL_EXES = ('cascadeur.exe', 'blender.exe', 'maya.exe', 'mayapy.exe')
 AGENT_TOOL_LIMIT_GB = 8
 LOW_FREE_MEMORY_GB = 4
 MEMORY_CHECK_SECONDS = 30
+# A hog in AUTO_CLOSE_EXES the user is not using is closed by the watcher itself after the grace, so it never waits on an
+# agent or on the Master Agent being awake. Cascadeur's MCP server answers /health; with no answer it is only reported.
+MEMORY_HOG_GRACE_SECONDS = 600
+AUTO_CLOSE_EXES = ('cascadeur.exe',)
+CASCADEUR_HEALTH = os.environ.get('CASCADEUR_HEALTH_URL') or 'http://127.0.0.1:8765/health'
+PROCESS_TERMINATE = 0x0001
 CRASHES = os.path.join(ROOT, 'Saved', 'Crashes')
 CRASH_CONTEXT = 'CrashContext.runtime-xml'
 CRASH_REPORT_SETTLE_SECONDS = 15
@@ -213,6 +220,48 @@ def editor_log_is_moving():
 memory_check = {'at': 0.0, 'found': [], 'over': {}}
 
 
+def cascadeur_health():
+	import urllib.request
+	try:
+		with urllib.request.urlopen(CASCADEUR_HEALTH, timeout=5) as response:
+			return json.loads(response.read())
+	except Exception:
+		return None
+
+
+def cascadeur_has_project_scene(health):
+	"""A scene open from outside a temp folder may hold the user's unsaved posing (they save it themselves, and /health has no
+	dirty flag), so it is never closed and its memory is not reported: the Master Agent cannot act on the user's own scene."""
+	return bool(health) and any('/temp/' not in (scene.get('path') or '').replace('\\', '/').lower() and scene.get('path')
+		for scene in health.get('scenes') or [])
+
+
+def cascadeur_is_busy():
+	"""A script running or queued, a dialog open, a project scene open, or no answer at all: someone may be mid-job."""
+	health = cascadeur_health()
+	if not health:
+		return True
+	return bool(health.get('running') or health.get('queued') or health.get('modal_dialog') or cascadeur_has_project_scene(health))
+
+
+def foreground_pid():
+	pid = ctypes.c_ulong()
+	ctypes.windll.user32.GetWindowThreadProcessId(ctypes.windll.user32.GetForegroundWindow(), ctypes.byref(pid))
+	return pid.value
+
+
+def close_hog(pid, name):
+	"""Only when the user is not in it right now and no job is running in it."""
+	if foreground_pid() == pid or (name == 'cascadeur.exe' and cascadeur_is_busy()):
+		return False
+	process = ctypes.windll.kernel32.OpenProcess(PROCESS_TERMINATE, False, pid)
+	if not process:
+		return False
+	closed = bool(ctypes.windll.kernel32.TerminateProcess(process, 1))
+	ctypes.windll.kernel32.CloseHandle(process)
+	return closed
+
+
 def memory_hogs():
 	"""Agent-driven tools over AGENT_TOOL_LIMIT_GB of private memory, and the PC's free memory when it runs low."""
 	if time.time() - memory_check['at'] < MEMORY_CHECK_SECONDS:
@@ -245,10 +294,15 @@ def memory_hogs():
 			if psapi.GetProcessMemoryInfo(process, ctypes.byref(counters), counters.cb):
 				gigabytes = counters.PagefileUsage / 2 ** 30
 				name = os.path.basename(path.value).lower()
-				if gigabytes > AGENT_TOOL_LIMIT_GB:
+				if gigabytes > AGENT_TOOL_LIMIT_GB and not (name == 'cascadeur.exe' and cascadeur_has_project_scene(cascadeur_health())):
 					over_since = memory_check['over'].setdefault(pid, time.time())
-					found.append(('hog:%d' % pid, 'MEMORY HOG %s pid %d: %.1f GB private, limit %d GB, over for %d min; find the agent driving it, have it save and close the tool' % (
-						name, pid, gigabytes, AGENT_TOOL_LIMIT_GB, (time.time() - over_since) // 60)))
+					if name in AUTO_CLOSE_EXES and time.time() - over_since > MEMORY_HOG_GRACE_SECONDS and close_hog(pid, name):
+						found.append(('closed:%d' % pid, 'CLOSED MEMORY HOG %s pid %d: %.1f GB for %d min, idle; tell the agent that drove it' % (
+							name, pid, gigabytes, (time.time() - over_since) // 60)))
+					else:
+						found.append(('hog:%d' % pid, 'MEMORY HOG %s pid %d: %.1f GB private, limit %d GB, over for %d min%s; find the agent driving it, have it save and close the tool' % (
+							name, pid, gigabytes, AGENT_TOOL_LIMIT_GB, (time.time() - over_since) // 60,
+							', closed automatically at %d min once idle' % (MEMORY_HOG_GRACE_SECONDS // 60) if name in AUTO_CLOSE_EXES else '')))
 				else:
 					memory_check['over'].pop(pid, None)
 		kernel32.CloseHandle(process)

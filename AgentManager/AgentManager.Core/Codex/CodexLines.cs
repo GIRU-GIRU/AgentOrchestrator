@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using AgentManager.Core.Accounts;
 using AgentManager.Core.Chat;
 using AgentManager.Core.Model;
 using AgentManager.Core.Transcripts;
@@ -142,6 +143,12 @@ public static class CodexLines
                 }
 
                 tracker.TurnEnd(at);
+                if (UsageLines.IsCodexTurnRefused(payload))
+                {
+                    tracker.SawUsage(new UsageReading(at, null, null, IsRefused: true, RefusedFor: payload.Obj("error").Str("message")));
+                    tracker.StoppedOnLimit(at);
+                }
+
                 break;
             case "token_count":
                 var info = payload.Obj("info");
@@ -152,6 +159,11 @@ public static class CodexLines
                 }
 
                 tracker.ContextWindow = Math.Max(tracker.ContextWindow, info.Num("model_context_window"));
+                if (UsageLines.CodexRateLimits(payload, at) is { } usageReading)
+                {
+                    tracker.SawUsage(usageReading);
+                }
+
                 break;
             case "user_message":
                 tracker.Prompt(at, payload.Str("message") ?? "");

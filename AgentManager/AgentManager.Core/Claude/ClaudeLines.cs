@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using AgentManager.Core.Accounts;
 using AgentManager.Core.Chat;
 using AgentManager.Core.Model;
 using AgentManager.Core.Transcripts;
@@ -157,6 +158,12 @@ public static class ClaudeLines
         else
         {
             tracker?.TurnResumed(at);
+        }
+
+        if (tracker is not null && UsageLines.ClaudeRefusal(root, at) is { } refusal)
+        {
+            tracker.SawUsage(refusal);
+            tracker.StoppedOnLimit(at);
         }
     }
 

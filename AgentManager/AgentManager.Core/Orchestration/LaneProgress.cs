@@ -64,6 +64,20 @@ public static class LaneProgressRules
 
     public static readonly TimeSpan FAILURE_SHOWN_FOR = TimeSpan.FromMinutes(30);
 
+    /// <summary>
+    /// How long after a sync the manager does not ask about syncing: someone who has just asked an agent to sync is not asked again.
+    /// </summary>
+    public static readonly TimeSpan SYNC_QUIET_FOR = TimeSpan.FromMinutes(15);
+
+    /// <summary>A sync is held or queued for the lane, running, or ended within <see cref="SYNC_QUIET_FOR"/>: whoever started it, nobody is asked to sync.</summary>
+    public static bool IsSyncGoingOn(LaneEntry? lane, IReadOnlyList<LaneEntry> queue, LaneProgress? sync, DateTimeOffset now)
+    {
+        return lane is { Kind: "Sync" } || lane?.Activity.Contains("syncing", StringComparison.OrdinalIgnoreCase) == true
+            || queue.Any(entry => entry.Kind == "Sync")
+            || sync is { Outcome: ProgressOutcome.Running }
+            || (sync?.EndedAt is { } ended && now - ended < SYNC_QUIET_FOR);
+    }
+
     public static bool IsShown(LaneProgress progress, DateTimeOffset now, IReadOnlySet<string> dismissed)
     {
         if (dismissed.Contains(progress.Key))
@@ -118,7 +132,7 @@ public static class LaneProgressRules
         else if (isLaneSyncing)
         {
             shown.Add(new LaneProgress(ProgressKind.Sync, "p4 sync", lane!.Name, 0, 0, null, lane.Since, null, ProgressOutcome.Running,
-                "a plain p4 sync gives no count", "lane-sync:" + lane.Owner + ":" + lane.Since.ToUnixTimeSeconds()));
+                "a plain p4 sync gives no count (.claude/scripts/tools/sync.py does)", "lane-sync:" + lane.Owner + ":" + lane.Since.ToUnixTimeSeconds()));
         }
 
         return shown;

@@ -372,7 +372,7 @@ public sealed class MasterAgentTests
     [Fact]
     public void ASessionNamedForHimUnderAnyOfHisNamesIsAdopted()
     {
-        foreach (var name in new[] { "MASTER AGENT", "MASTER_AGENT", "Master Agent" })
+        foreach (var name in new[] { "MASTER AGENT", "MASTER_AGENT" })
         {
             Assert.Equal("named", MasterAgent.RunningSession(new MasterAgentState(), [Agent("named", name)]));
         }

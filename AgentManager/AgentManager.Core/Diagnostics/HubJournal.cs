@@ -187,6 +187,7 @@ public sealed class HubJournal
                 resume = a.ResumeCommand,
             }),
             bridgeLinks = BridgeRules.Links(snapshot.Agents, snapshot.At),
+            accounts = snapshot.Accounts,
             orchestrators = snapshot.Orchestrators.Select(o => new
             {
                 o.StateDir,

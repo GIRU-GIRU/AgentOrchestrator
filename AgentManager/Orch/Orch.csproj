@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>orch</AssemblyName>
+    <RootNamespace>AgentManager.Orch</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+  </PropertyGroup>
+
+  <!-- The SDK's implicit ILCompiler is 10.0.12, which NuGet audit flags (NU1903); 10.0.14 is the first fixed build. An explicit
+       PackageReference breaks the AOT publish, so the SDK's own pack entry is moved instead. -->
+  <ItemGroup>
+    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerPackVersion="10.0.14" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AgentManager.Orchestrator\AgentManager.Orchestrator.csproj" />
+  </ItemGroup>
+
+</Project>

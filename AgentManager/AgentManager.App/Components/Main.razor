@@ -4,6 +4,9 @@
 @inject Desktop Desktop
 @inject IJSRuntime JS
 @inject SfxPageRenderer SfxRenderer
+@inject AgentManager.Core.Accounts.ClaudeAccounts Accounts
+@inject AgentManager.Core.Accounts.CodexAccounts CodexLogins
+@inject AgentManager.Core.Accounts.AccountGuard Guard
 
 <div class="app @(isBooted ? "booted" : "booting") @(chatOpen ? "with-chat" : "")" @onclick="CloseMenu">
 
@@ -57,6 +60,10 @@
                     <span class="orch-hold">⏸ you have the editor · agents paused · @Ascii.Duration(snapshot.At - (view.HoldSince ?? snapshot.At))</span>
                 }
             }
+            @if (snapshot.Accounts?.Alert is { } usageAlert)
+            {
+                <span class="usage-alert @(snapshot.Accounts.IsBad ? "usage-bad" : "")" title="@usageAlert">@usageAlert</span>
+            }
             <span class="spacer"></span>
             <input class="filter" placeholder="/ filter" @bind="filter" @bind:event="oninput" @bind:after="Refilter" @onclick:stopPropagation="true" id="filter" />
             <span class="tokens" title="Every token the agents have used since the last stats reset, subagents included (mostly cached context re-read each turn), and the live rate across all of them.">tokens used <b>@Ascii.Tokens(Period.Tokens)</b>@if (snapshot.Agents.Sum(a => a.TokenRate) is var rate && rate >= 1)
@@ -64,6 +71,8 @@
                     <span> · <b class="rate-now">@Ascii.Tokens((long)rate)/s</b> now</span>
                 }</span>
             <ActivityPie Split="Period.Split" />
+            <button class="mini @(accountMenu is null ? "" : "on")" title="The Claude account every agent is using, and the OpenAI one Codex uses. Click to change them." @onclick="ToggleAccountMenu" @onclick:stopPropagation="true">@accountLabel</button>
+            <button class="mini @(usageOpen ? "on" : "")" title="What every Claude and OpenAI account has left of each usage window, and when each resets" @onclick="ToggleUsage" @onclick:stopPropagation="true">usage <span class="dim">b</span></button>
             <button class="mini @(statsOpen ? "on" : "")" title="Reset the stats, and the history of past stretches" @onclick="ToggleStats" @onclick:stopPropagation="true">stats</button>
             <button class="mini @(skinMenu is null ? "" : "on")" title="The look of the whole window" @onclick="ToggleSkinMenu" @onclick:stopPropagation="true">skin</button>
             <button class="mini @(sendOpen ? "on" : "")" title="Send a message to every running agent, typed in as your prompt" @onclick="() => OpenSend(null)" @onclick:stopPropagation="true">send <span class="dim">a</span></button>
@@ -72,6 +81,10 @@
             <button class="mini @(Hub.Settings.SoundOn ? "on" : "")" title="Sounds when an agent waits on you or finishes" @onclick="ToggleSound" @onclick:stopPropagation="true">♪</button>
             <button class="mini @(chatOpen ? "on" : "")" @onclick="ToggleChat" @onclick:stopPropagation="true">chat <span class="dim">c</span></button>
         </div>
+        @if (snapshot.SyncReminder is { } syncReminder)
+        {
+            <SyncReminderBar Reminder="syncReminder" Note="@(reminderNote is { } shownNote && shownNote.At == syncReminder.At ? shownNote.Text : null)" OnSync="() => SyncFromReminder(syncReminder)" OnDismiss="DismissSyncReminder" />
+        }
         @if (snapshot.Progress is { Count: > 0 } laneProgress)
         {
             <LaneProgressPanel Items="laneProgress" Now="snapshot.At" OnDismiss="DismissProgress" />
@@ -142,7 +155,7 @@
 
     <footer class="keys">
         <span><b>←↑↓→</b> select</span><span><b>enter</b>/click raise window</span><span><b>z</b> details</span><span><b>m</b> mark read</span><span><b>f2</b> rename</span>
-        <span><b>right-click</b> options · empty space: new agent or category</span><span><b>drag</b> move · empty space: pan</span><span><b>shift+drag</b> select · <b>shift+click</b> one · <b>del</b> close them</span><span><b>wheel</b> zoom</span><span><b>space</b> fit all</span><span><b>ctrl+click</b> close a ✕ or finished</span><span><b>ctrl+z</b> undo · <b>ctrl+y</b> redo</span><span><b>a</b> send to agents</span><span><b>c</b> chat</span><span><b>t</b> notes</span><span><b>s</b> sfx recorder</span><span><b>/</b> filter</span><span><b>esc</b> close</span>
+        <span><b>right-click</b> options · empty space: new agent or category</span><span><b>drag</b> move · empty space: pan</span><span><b>shift+drag</b> select · <b>shift+click</b> one · <b>del</b> close them</span><span><b>wheel</b> zoom</span><span><b>space</b> fit all</span><span><b>ctrl+click</b> close a ✕ or finished</span><span><b>ctrl+z</b> undo · <b>ctrl+y</b> redo</span><span><b>a</b> send to agents</span><span><b>b</b> usage</span><span><b>c</b> chat</span><span><b>t</b> notes</span><span><b>s</b> sfx recorder</span><span><b>/</b> filter</span><span><b>esc</b> close</span>
     </footer>
 
     @if (notesOpen)
@@ -163,6 +176,16 @@
     @if (statsOpen)
     {
         <StatsPanel Current="Period" History="Hub.StatsHistory()" OnClose="ToggleStats" OnReset="ResetStats" />
+    }
+
+    @if (usageOpen)
+    {
+        <UsagePanel Cards="snapshot.Accounts?.Usage" Now="snapshot.At" AutoSwitch="Hub.Settings.AutoSwitchAccounts" OnClose="ToggleUsage" />
+    }
+
+    @if (launchAsk is { } ask)
+    {
+        <SyncLaunchPrompt Report="ask.Report" Note="@syncNote" OnChoose="ChooseLaunch" />
     }
 
     @if (!snapshot.IsLoading && isBooted && Hub.PendingRestore() is { Count: > 0 } pending)
@@ -266,6 +289,43 @@
         </div>
     }
 
+    @if (accountMenu is { } accountSpot)
+    {
+        <div class="menu" id="menu" style="left:@(accountSpot.X)px; top:@(accountSpot.Y)px" @onclick:stopPropagation="true">
+            <div class="menu-head">┌─ claude account · every agent uses it</div>
+            @foreach (var account in accountList)
+            {
+                <button class="menu-item" disabled="@(account.IsCurrent || account.NeedsLogin)" @onclick="() => SwitchAccountAsync(account)">
+                    <span class="caret">@(account.IsCurrent ? "●" : "▸")</span><span class="label">@account.Email</span><span class="hint">@(account.NeedsLogin ? "login expired" : Guard.Hint(AgentManager.Core.Accounts.UsageProvider.Claude, account.Id, account.Plan))</span>
+                </button>
+            }
+            <div class="menu-sep"></div>
+            <button class="menu-item" @onclick="AddAccount">
+                <span class="caret">+</span><span class="label">Add account</span><span class="hint">opens a sign-in</span>
+            </button>
+            <div class="menu-sep"></div>
+            <div class="menu-head">┌─ openai account · codex uses it</div>
+            @foreach (var account in codexAccountList)
+            {
+                <button class="menu-item" disabled="@account.IsCurrent" @onclick="() => SwitchCodexAccountAsync(account)">
+                    <span class="caret">@(account.IsCurrent ? "●" : "▸")</span><span class="label">@account.Email</span><span class="hint">@Guard.Hint(AgentManager.Core.Accounts.UsageProvider.Codex, account.Id, account.Plan)</span>
+                </button>
+            }
+            @if (codexDaemonOn is not null)
+            {
+                <div class="menu-head" title="codex app-server daemon restart moves it, and interrupts running work">running codex is still on @codexDaemonOn</div>
+            }
+            <div class="menu-sep"></div>
+            <button class="menu-item" @onclick="AddCodexAccount">
+                <span class="caret">+</span><span class="label">Add account</span><span class="hint">opens a sign-in</span>
+            </button>
+            <div class="menu-sep"></div>
+            <button class="menu-item" title="When the account in use runs out of usage and another saved one has room, move to it and bring back the agents that stopped. It does nothing with only one account." @onclick="ToggleAutoSwitch">
+                <span class="caret">@(Hub.Settings.AutoSwitchAccounts ? "●" : "○")</span><span class="label">Switch automatically when usage runs out</span><span class="hint">@(Hub.Settings.AutoSwitchAccounts ? "on" : "off")</span>
+            </button>
+        </div>
+    }
+
     @if (skinMenu is { } skinSpot)
     {
         <div class="menu" id="menu" style="left:@(skinSpot.X)px; top:@(skinSpot.Y)px" @onclick:stopPropagation="true">
@@ -300,7 +360,7 @@
         </div>
     }
 
-    @if (pickMenu is { } pickAt && menu is null && newMenu is null && categoryMenu is null && skinMenu is null)
+    @if (pickMenu is { } pickAt && menu is null && newMenu is null && accountMenu is null && categoryMenu is null && skinMenu is null)
     {
         var closing = picked.ToClose(visible, IsBeingClosed);
         <div class="menu am-pick-menu" id="menu" style="left:@(pickAt.X)px; top:@(pickAt.Y)px" @onclick:stopPropagation="true">
@@ -399,13 +459,26 @@
 
     private static readonly TimeSpan SOUND_GAP = TimeSpan.FromSeconds(2);
 
+    private static readonly TimeSpan ACCOUNT_CHECK = TimeSpan.FromSeconds(3);
+
     private const int TOAST_MS = 2600;
 
     private bool isOpeningEditor;
 
+    private bool isCheckingDepot;
+
+    /// <summary>The one line the sync bar or prompt shows after MASTER AGENT could not be handed the sync; cleared when either closes.</summary>
+    private string? syncNote;
+
+    /// <summary>The same for the reminder bar, kept to the reminder it was for, so a later one does not open with it.</summary>
+    private (DateTimeOffset At, string Text)? reminderNote;
+
+    /// <summary>The header button found the workspace behind the depot and asks whether to sync before it opens the editor.</summary>
+    private (string StateDir, AgentManager.Core.Orchestration.BehindReport Report)? launchAsk;
+
     private const int TOKEN_STRETCHES_SHOWN = 3;
 
-    /// <summary>For a toast about something that went wrong out of sight, which the user may only look at later.</summary>
+    /// <summary>For a toast about something that went wrong out of sight, which the user may only look at later: a sign-in ends while the user is in a browser.</summary>
     private const int LONG_TOAST_MS = 20000;
 
     /// <summary>How long the launch animation plays before the window comes up over it.</summary>
@@ -489,6 +562,8 @@
 
     private bool statsOpen;
 
+    private bool usageOpen;
+
     private StatsPeriod Period => snapshot.Stats ?? new StatsPeriod(null, snapshot.At, TimeSplit.Empty, 0);
 
     private string? sendOnly;
@@ -497,6 +572,8 @@
 
     /// <summary>Looked up when a menu opens, not on every render: it scans PATH.</summary>
     private bool isNeonInstalled;
+
+    private (double X, double Y)? accountMenu;
 
     private (double X, double Y)? skinMenu;
 
@@ -509,6 +586,16 @@
     private const int SUB_POP_SAID = 600;
 
     private const double SUB_POP_OFFSET = 10;
+
+    private IReadOnlyList<AgentManager.Core.Accounts.ClaudeAccount> accountList = [];
+
+    private IReadOnlyList<AgentManager.Core.Accounts.CodexAccount> codexAccountList = [];
+
+    private string? codexDaemonOn;
+
+    private string accountLabel = "account";
+
+    private DateTimeOffset nextAccountCheck;
 
     private Dictionary<string, AgentState>? lastStates;
 
@@ -548,7 +635,9 @@
         }
 
         snapshot = Hub.Current;
+        CheckAccounts();
         Hub.Changed += OnHubChanged;
+        Guard.Notice += OnGuardNotice;
     }
 
     protected override void OnParametersSet()
@@ -582,7 +671,7 @@
         }
 
         await JS.InvokeVoidAsync("fx.flip");
-        if (menu is not null || newMenu is not null || categoryMenu is not null || pickMenu is not null || skinMenu is not null)
+        if (menu is not null || newMenu is not null || accountMenu is not null || categoryMenu is not null || pickMenu is not null || skinMenu is not null)
         {
             await JS.InvokeVoidAsync("fx.fitMenu", "menu");
         }
@@ -605,6 +694,7 @@
         {
             renderQueued = false;
             snapshot = Hub.Current;
+            CheckAccounts();
             SettleClosingCards();
             closeOffer = snapshot.Agents.Any(a => a.Key == closeOffer && CardClose.CanOffer(a)) ? closeOffer : null;
             renameKey = snapshot.Agents.Any(a => a.Key == renameKey && a.IsAlive) ? renameKey : null;
@@ -895,6 +985,7 @@
     {
         menu = null;
         newMenu = null;
+        accountMenu = null;
         skinMenu = null;
         subPop = null;
         pickMenu = null;
@@ -1059,6 +1150,7 @@
     private void ShowMenu((MouseEventArgs Args, string Key) request)
     {
         newMenu = null;
+        accountMenu = null;
         skinMenu = null;
         subPop = null;
         categoryMenu = null;
@@ -1080,6 +1172,7 @@
         subPop = null;
         menu = null;
         newMenu = null;
+        accountMenu = null;
         skinMenu = null;
         categoryMenu = null;
         pickMenu = null;
@@ -1099,6 +1192,7 @@
     private async Task ShowNewMenu(MouseEventArgs args)
     {
         menu = null;
+        accountMenu = null;
         skinMenu = null;
         subPop = null;
         categoryMenu = null;
@@ -1107,6 +1201,143 @@
         isNeonInstalled = AgentManager.Core.Windows.Launcher.IsInstalled(AgentKind.Antigravity);
         newMenu = (args.ClientX, args.ClientY);
         StateHasChanged();
+    }
+
+    private void ToggleAccountMenu(MouseEventArgs args)
+    {
+        menu = null;
+        newMenu = null;
+        categoryMenu = null;
+        pickMenu = null;
+        if (accountMenu is not null)
+        {
+            accountMenu = null;
+            skinMenu = null;
+            subPop = null;
+            return;
+        }
+
+        accountList = Accounts.List(DateTimeOffset.Now);
+        codexAccountList = CodexLogins.List();
+        codexDaemonOn = CodexLogins.DaemonStillOn();
+        accountMenu = (args.ClientX, args.ClientY);
+    }
+
+    private async Task SwitchCodexAccountAsync(AgentManager.Core.Accounts.CodexAccount account)
+    {
+        accountMenu = null;
+        skinMenu = null;
+        subPop = null;
+        Notify($"switching OpenAI to {account.Email}", "ok");
+        await Task.Run(() => Guard.SwitchCodexByHand(account.Id));
+    }
+
+    private void AddCodexAccount()
+    {
+        accountMenu = null;
+        skinMenu = null;
+        subPop = null;
+        try
+        {
+            var folder = CodexLogins.NewLoginFolder();
+            var command = AgentManager.Core.Windows.Launcher.AgentCommand(AgentKind.Codex);
+            var script = CodexLogins.WriteLoginScript(folder, command);
+            AgentManager.Core.Diagnostics.AppLog.Info("ui", $"add an OpenAI account: {command} login, in {script}");
+            AgentManager.Core.Windows.Launcher.RunInTerminal(script, null, "Add an OpenAI account");
+            Notify("sign in with the other OpenAI account in your browser", "ok");
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            AgentManager.Core.Diagnostics.AppLog.Error("ui", "could not start the OpenAI sign-in", exception);
+            Notify($"could not start the sign-in: {exception.Message}", "warn");
+        }
+    }
+
+    private async Task SwitchAccountAsync(AgentManager.Core.Accounts.ClaudeAccount account)
+    {
+        accountMenu = null;
+        skinMenu = null;
+        subPop = null;
+        Notify($"switching to {account.Email}", "ok");
+        var result = await Task.Run(() => Accounts.Switch(account.Id, DateTimeOffset.Now));
+        accountLabel = AccountLabel();
+        Notify(result.IsDone ? $"✓ {result.How} · every agent moves to it" : result.How, result.IsDone ? "ok" : "warn");
+    }
+
+    private void AddAccount()
+    {
+        accountMenu = null;
+        skinMenu = null;
+        subPop = null;
+        try
+        {
+            var folder = Accounts.NewLoginFolder();
+            var command = AgentManager.Core.Windows.Launcher.AgentCommand(AgentKind.Claude);
+            var script = Accounts.WriteLoginScript(folder, command);
+            AgentManager.Core.Diagnostics.AppLog.Info("ui", $"add a Claude account: {command}, in {script}");
+            AgentManager.Core.Windows.Launcher.RunInTerminal(script, null, "Add a Claude account");
+            Notify("in the new window press Enter twice, then sign in with the other account; paste the code only if the browser shows one", "ok");
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            AgentManager.Core.Diagnostics.AppLog.Error("ui", "could not start the sign-in", exception);
+            Notify($"could not start the sign-in: {exception.Message}", "warn");
+        }
+    }
+
+    private void ToggleAutoSwitch()
+    {
+        var isOn = !Hub.Settings.AutoSwitchAccounts;
+        Hub.ChangeSettings(settings => settings.AutoSwitchAccounts = isOn);
+        Notify(isOn ? "accounts switch by themselves when usage runs out" : "accounts stay as they are until you switch them", "ok");
+    }
+
+    private void OnGuardNotice(string text, string kind)
+    {
+        _ = InvokeAsync(() =>
+        {
+            Notify(text, kind, LONG_TOAST_MS);
+            StateHasChanged();
+        });
+    }
+
+    private void CheckAccounts()
+    {
+        var now = DateTimeOffset.Now;
+        if (now < nextAccountCheck)
+        {
+            return;
+        }
+
+        nextAccountCheck = now + ACCOUNT_CHECK;
+        accountLabel = AccountLabel();
+        foreach (var result in Accounts.TakeFinishedLogins(now))
+        {
+            NotifySignIn("Claude", result);
+        }
+
+        foreach (var result in CodexLogins.TakeFinishedLogins(now))
+        {
+            NotifySignIn("OpenAI", result);
+        }
+    }
+
+    private void NotifySignIn(string provider, AgentManager.Core.Accounts.SignInResult result)
+    {
+        var (text, kind) = result.End switch
+        {
+            AgentManager.Core.Accounts.SignInEnd.Added => ($"✓ added {provider} {result.Email} · click {accountLabel} to switch to it", "ok"),
+            AgentManager.Core.Accounts.SignInEnd.AlreadySaved => ($"{provider}: that sign-in was {result.Email}, already saved, so nothing new was added. For another account, log out on the browser's page first", "warn"),
+            AgentManager.Core.Accounts.SignInEnd.Unreadable => ($"{provider}: the sign-in finished, but its login could not be read, so nothing was added", "warn"),
+            _ => ($"{provider}: the sign-in window closed before a login arrived, so nothing was added", "warn"),
+        };
+        Notify(text, kind, LONG_TOAST_MS);
+    }
+
+    private string AccountLabel()
+    {
+        var email = Accounts.CurrentEmail();
+        return email is null ? "not logged in" : email.Split('@')[0];
     }
 
     private void Launch(AgentKind kind, string folder)
@@ -1332,6 +1563,17 @@
         statsOpen = !statsOpen;
     }
 
+    private void ToggleUsage()
+    {
+        usageOpen = !usageOpen;
+        if (usageOpen)
+        {
+            Guard.FetchUsageSoon();
+        }
+
+        AgentManager.Core.Diagnostics.AppLog.Info("ui", usageOpen ? "usage opened" : "usage closed");
+    }
+
     private void ResetStats()
     {
         if (Hub.ResetStats(DateTimeOffset.Now))
@@ -1512,10 +1754,11 @@
                 {
                     subPop = null;
                 }
-                else if (menu is not null || newMenu is not null || categoryMenu is not null || pickMenu is not null || skinMenu is not null)
+                else if (menu is not null || newMenu is not null || accountMenu is not null || categoryMenu is not null || pickMenu is not null || skinMenu is not null)
                 {
                     menu = null;
                     newMenu = null;
+                    accountMenu = null;
                     skinMenu = null;
                     categoryMenu = null;
                     pickMenu = null;
@@ -1524,6 +1767,10 @@
                 else if (sfxOpen)
                 {
                     ToggleSfx();
+                }
+                else if (usageOpen)
+                {
+                    ToggleUsage();
                 }
                 else if (statsOpen)
                 {
@@ -1596,6 +1843,9 @@
             case "s":
                 ToggleSfx();
                 break;
+            case "b" or "B":
+                ToggleUsage();
+                break;
             case "a":
                 OpenSend(null);
                 break;
@@ -1622,6 +1872,11 @@
 
     private string EditorButtonLabel(AgentManager.Core.Orchestration.EditorButton look)
     {
+        if (isCheckingDepot)
+        {
+            return "CHECKING P4…";
+        }
+
         return look switch
         {
             AgentManager.Core.Orchestration.EditorButton.Opening => "OPENING EDITOR…",
@@ -1637,7 +1892,64 @@
             return;
         }
 
+        isOpeningEditor = true;
+        if (Hub.IsSyncRecent(stateDir))
+        {
+            AgentManager.Core.Diagnostics.AppLog.Info("ui", "editor button clicked: a sync is queued, running or just ended, so opening without asking");
+            await OpenEditor(stateDir);
+            return;
+        }
+
+        isCheckingDepot = true;
+        AgentManager.Core.Diagnostics.AppLog.Info("ui", "editor button clicked: checking how far the workspace is behind p4");
+        var report = await Task.Run(() => Hub.CheckDepot(stateDir));
+        isCheckingDepot = false;
+        if (report.IsBehind)
+        {
+            AgentManager.Core.Diagnostics.AppLog.Info("ui", $"editor: {report.Files} files behind the depot, asking whether to sync first");
+            isOpeningEditor = false;
+            syncNote = null;
+            launchAsk = (stateDir, report);
+            return;
+        }
+
+        if (report.Error is { } error)
+        {
+            AgentManager.Core.Diagnostics.AppLog.Warn("ui", "editor: p4 check failed, opening anyway: " + error);
+            Notify("p4 didn't answer, opening without syncing", "warn", LONG_TOAST_MS);
+        }
+
         await OpenEditor(stateDir);
+    }
+
+    private async Task ChooseLaunch(AgentManager.Core.Orchestration.SyncLaunchChoice choice)
+    {
+        var ask = launchAsk;
+        AgentManager.Core.Diagnostics.AppLog.Info("ui", "editor sync prompt: " + choice);
+        if (ask is null || isOpeningEditor)
+        {
+            return;
+        }
+
+        if (choice == AgentManager.Core.Orchestration.SyncLaunchChoice.SyncAndLaunch)
+        {
+            var note = await Task.Run(() => Hub.AskMasterAgentToSync(ask.Value.StateDir, thenLaunch: true));
+            syncNote = note;
+            if (note is null)
+            {
+                launchAsk = null;
+                Notify("sync + launch handed to MASTER AGENT", "ok");
+            }
+
+            return;
+        }
+
+        launchAsk = null;
+        syncNote = null;
+        if (choice == AgentManager.Core.Orchestration.SyncLaunchChoice.LaunchOnly)
+        {
+            await OpenEditor(ask.Value.StateDir);
+        }
     }
 
     private async Task OpenEditor(string stateDir)
@@ -1646,6 +1958,22 @@
         var result = await Task.Run(() => Hub.LaunchEditor(stateDir));
         isOpeningEditor = false;
         Notify("editor: " + result.How, result.IsUp ? "ok" : "warn", result.IsUp ? TOAST_MS : LONG_TOAST_MS);
+    }
+
+    private async Task SyncFromReminder(AgentManager.Core.Orchestration.SyncReminder reminder)
+    {
+        var note = await Task.Run(() => Hub.AskMasterAgentToSync(reminder.StateDir, thenLaunch: false));
+        reminderNote = note is null ? null : (reminder.At, note);
+        if (note is null)
+        {
+            Notify("sync handed to MASTER AGENT", "ok");
+        }
+    }
+
+    private void DismissSyncReminder()
+    {
+        reminderNote = null;
+        Hub.DismissSyncReminder();
     }
 
     private void DismissProgress(string key)
@@ -1672,6 +2000,7 @@
     public void Dispose()
     {
         Hub.Changed -= OnHubChanged;
+        Guard.Notice -= OnGuardNotice;
         selfReference?.Dispose();
     }
 

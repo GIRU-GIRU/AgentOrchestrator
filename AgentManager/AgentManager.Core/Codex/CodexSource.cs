@@ -187,6 +187,7 @@ public sealed class CodexSource
             QuestionAt = tracker.QuestionAt,
             PendingQuestion = tracker.PendingQuestion,
             AnsweredAt = tracker.AnsweredAt,
+            LimitStopAt = tracker.LimitStopAt,
             Subagents = children
                 .Select(c => new SubagentInfo(c.Id ?? "?", "agent", thread.ChildNames.GetValueOrDefault(c.Id ?? "") ?? c.Tracker.FirstPrompt ?? "agent", thread.IsAlive && c.Tracker.TurnOpen && !CodexWindows.DiedWithAnEarlierDaemon(thread.IsDaemonHosted, c.Tracker.LastEventAt, daemonStartedAt),
                     c.Tracker.LastEventAt, c.Tracker.TotalTokens, c.Tracker.FirstEventAt, c.Tracker.LastText,
@@ -195,6 +196,18 @@ public sealed class CodexSource
             TranscriptPath = thread.Tail.Path,
             ResumeCommand = "codex resume " + id,
         };
+    }
+
+    /// <summary>Across every thread, subagents' too: they run on the same account.</summary>
+    public UsageFeed NewestUsage()
+    {
+        var feed = default(UsageFeed);
+        foreach (var thread in threads.Values)
+        {
+            feed = feed.With(thread.Tracker.LatestUsage, thread.Tracker.LatestRefusal);
+        }
+
+        return feed;
     }
 
     public void CollectNames(IDictionary<string, string> names)

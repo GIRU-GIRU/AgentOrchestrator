@@ -94,6 +94,12 @@ public sealed record AgentSnapshot
     /// <summary>When the user last answered a question the agent blocked on (an AskUserQuestion, a Codex approval); a typed prompt is in <see cref="Prompts"/>.</summary>
     public DateTimeOffset? AnsweredAt { get; init; }
 
+    /// <summary>Its last turn was refused for the account's usage limit, and nothing has run since.</summary>
+    public DateTimeOffset? LimitStopAt { get; init; }
+
+    /// <summary>Why a stopped turn does not count as finished (<see cref="Accounts.AccountGuard.NoteFor"/>); null when it does.</summary>
+    public string? LimitNote { get; init; }
+
     public IReadOnlyList<SubagentInfo> Subagents { get; init; } = [];
 
     public required string TranscriptPath { get; init; }

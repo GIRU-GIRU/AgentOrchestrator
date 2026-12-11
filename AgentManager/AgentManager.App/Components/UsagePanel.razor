@@ -1,0 +1,209 @@
+@using AgentManager.Core.Accounts
+
+<div class="send-backdrop" @onclick="OnClose">
+    <aside class="send-panel usage-panel" @onclick:stopPropagation="true">
+        <div class="send-head">
+            <span class="send-title">┤ USAGE ├</span>
+            <span class="dim">what every account has left</span>
+            <span class="spacer"></span>
+            <button class="mini" @onclick="OnClose">esc</button>
+        </div>
+
+        @if (Cards is null)
+        {
+            <div class="usage-note dim">reading the accounts…</div>
+        }
+        else
+        {
+            <div class="usage-body">
+                @foreach (var provider in PROVIDERS)
+                {
+                    var cards = Cards.Where(card => card.Provider == provider.Kind).ToList();
+                    <section class="usage-provider">
+                        <div class="usage-provider-name">@provider.Name</div>
+                        @if (cards.Count == 0)
+                        {
+                            <div class="usage-note dim">no account saved: add one from the account menu</div>
+                        }
+                        else
+                        {
+                            @Total(UsageBoard.Total(cards))
+                        }
+                        @foreach (var card in cards)
+                        {
+                            @Account(card)
+                        }
+                    </section>
+                }
+            </div>
+        }
+
+        <div class="usage-foot dim">fetched from every account every few minutes, and when this opens · auto-switch when an account runs out: <b>@(AutoSwitch ? "on" : "off")</b></div>
+    </aside>
+</div>
+
+@code {
+    private static readonly (UsageProvider Kind, string Name)[] PROVIDERS =
+    [
+        (UsageProvider.Claude, "Claude"),
+        (UsageProvider.Codex, "OpenAI · Codex"),
+    ];
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<UsageCard>? Cards { get; set; }
+
+    [Parameter, EditorRequired]
+    public DateTimeOffset Now { get; set; }
+
+    [Parameter]
+    public bool AutoSwitch { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    private RenderFragment Total(UsageTotal total) => __builder =>
+    {
+        <div class="usage-total">
+            <span class="usage-total-name">TOTAL this week</span>
+            @Bar(total.WeekLeftPercent, total.Level)
+            @if (total.WeekLeftPercent is { } left)
+            {
+                <span class="usage-big @LevelCss(total.Level)">@UsageBoard.Percent(left) left</span>
+            }
+            else
+            {
+                <span class="usage-big dim">unknown</span>
+            }
+            <span class="usage-total-counts">
+                @UsageBoard.CountText(total)
+                @if (total.Known < total.Accounts)
+                {
+                    <span class="dim"> (@total.Known of @total.Accounts accounts known)</span>
+                }
+            </span>
+        </div>
+    };
+
+    private RenderFragment Account(UsageCard card) => __builder =>
+    {
+        <div class="usage-account @StatusCss(card.Status)">
+            <div class="usage-head">
+                <span class="usage-email">@card.Email</span>
+                @if (card.Plan.Length > 0)
+                {
+                    <span class="dim">@card.Plan</span>
+                }
+                @if (card.IsRunning)
+                {
+                    <span class="usage-tag">in use</span>
+                }
+                <span class="spacer"></span>
+                <span class="usage-pill @StatusCss(card.Status)">@PillText(card)</span>
+            </div>
+            @if (card.OutReason is { } reason)
+            {
+                <div class="usage-reason">@reason</div>
+            }
+            @if (card.HasCredits)
+            {
+                <div class="usage-note dim">has credits to spend past its limits</div>
+            }
+            @if (card.ResetCredits > 0)
+            {
+                <div class="usage-credits">@card.ResetCredits limit @(card.ResetCredits == 1 ? "reset" : "resets") available to spend on this account</div>
+            }
+            @foreach (var meter in card.Meters)
+            {
+                @Meter(meter)
+            }
+            @if (card.Note is { } note)
+            {
+                <div class="usage-note dim">@note</div>
+            }
+        </div>
+    };
+
+    private RenderFragment Meter(UsageMeter meter) => __builder =>
+    {
+        <div class="usage-meter">
+            <span class="usage-name">@meter.Label</span>
+            @Bar(meter.LeftPercent, meter.Level)
+            @if (meter.LongerWindowLeft is { } cap)
+            {
+                <span class="usage-big @LevelCss(meter.Level)">@UsageBoard.Percent(cap) left</span>
+                <span class="usage-used" title="The weekly allowance limits how much is available">@((cap == 0) ? "week used up" : "weekly cap")</span>
+            }
+            else if (meter.LeftPercent is { } left && meter.UsedPercent is { } used)
+            {
+                <span class="usage-big @LevelCss(meter.Level)">@UsageBoard.Percent(left) left</span>
+                <span class="usage-used" title="@(meter.RanOutSinceRead ? "refused after these figures were read, so it is used up" : "")">@(meter.RanOutSinceRead ? "ran out" : UsageBoard.Percent(used) + " used")</span>
+            }
+            else
+            {
+                <span class="usage-big dim">reset</span>
+                <span class="usage-used">not read since</span>
+            }
+            <span class="usage-reset">@ResetText(meter)</span>
+        </div>
+    };
+
+    private static RenderFragment Bar(double? leftPercent, UsageLevel level) => __builder =>
+    {
+        var width = Math.Clamp(leftPercent ?? 0, 0, AccountRules.FULL_PERCENT).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+        <span class="usage-bar"><span class="usage-fill @LevelCss(level)" style="width: @(width)%"></span></span>
+    };
+
+    private string PillText(UsageCard card)
+    {
+        if (card.Status != UsageStatus.AtLimit)
+        {
+            return UsageBoard.StatusWords(card.Status).ToUpperInvariant();
+        }
+
+        if (card.StatusUntil is not { } until || until <= Now)
+        {
+            return "AT LIMIT";
+        }
+
+        var when = UsageBoard.When(until, Now);
+        return when.StartsWith("in ", StringComparison.Ordinal) ? $"AT LIMIT · back {when}" : $"AT LIMIT · until {when}";
+    }
+
+    private string ResetText(UsageMeter meter)
+    {
+        if (meter.LongerWindowLeft == 0 || meter.ResetsAt is not { } resets)
+        {
+            return "";
+        }
+
+        if (meter.IsReset)
+        {
+            return $"reset {AccountRules.TimeText(resets)}";
+        }
+
+        return $"resets {UsageBoard.When(resets, Now)}";
+    }
+
+    private static string StatusCss(UsageStatus status)
+    {
+        return status switch
+        {
+            UsageStatus.Ready => "ready",
+            UsageStatus.Low => "low",
+            UsageStatus.AtLimit or UsageStatus.LoginExpired => "out",
+            UsageStatus.FetchFailed => "failed",
+            _ => "unknown",
+        };
+    }
+
+    private static string LevelCss(UsageLevel level)
+    {
+        return level switch
+        {
+            UsageLevel.Plenty => "plenty",
+            UsageLevel.Low => "low",
+            UsageLevel.Out => "out",
+            _ => "unknown",
+        };
+    }
+}

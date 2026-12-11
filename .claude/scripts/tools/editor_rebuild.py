@@ -28,8 +28,8 @@ build the editor comes back only when every module manifest that loaded before t
 still has its files.
 
 The project is the single *.uproject in the project root (the folder that holds .claude/), or the file
-ORCH_UPROJECT names; the editor target is <Name>Editor. The engine is UE_ROOT, else the one the project's
-EngineAssociation names in the registry, else the launcher's default folder for that version.
+ORCH_UPROJECT names; the editor target is <Name>Editor. The engine comes from engine_check.py: UE_ROOT, else the one the
+project's EngineAssociation names (the Launcher's list, the registry, the Launcher's default folder).
 """
 import argparse
 import glob
@@ -49,8 +49,6 @@ import dirty_packages  # noqa: E402
 WORK_DIR = os.path.join(ROOT, 'Saved', 'Orchestration', 'editor_rebuild')
 RESTORE_DATA = os.path.join(ROOT, 'Saved', 'Autosaves', 'PackageRestoreData.json')
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-INSTALLS_KEY = 'SOFTWARE\\EpicGames\\Unreal Engine\\'
-BUILDS_KEY = 'Software\\Epic Games\\Unreal Engine\\Builds'
 # A full build fills every core; below normal (inherited by the compilers) keeps the desktop and cursor responsive.
 BUILD_PRIORITY = getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0)
 
@@ -79,38 +77,13 @@ def find_uproject():
 	return os.path.abspath(found[0]) if len(found) == 1 else ''
 
 
-def registry_engine_root(association):
-	"""A registered source build is a value of HKCU Builds; a launcher install is HKLM <version>\\InstalledDirectory."""
-	try:
-		import winreg
-	except ImportError:
-		return ''
-	for hive, key, value in ((winreg.HKEY_CURRENT_USER, BUILDS_KEY, association), (winreg.HKEY_LOCAL_MACHINE, INSTALLS_KEY + association, 'InstalledDirectory')):
-		try:
-			with winreg.OpenKey(hive, key) as handle:
-				return winreg.QueryValueEx(handle, value)[0]
-		except OSError:
-			continue
-	return ''
-
-
 def find_engine(uproject):
-	"""The Engine folder holding an editor binary: UE_ROOT's, else the engine's the project's EngineAssociation names, else the launcher's default folder for it."""
-	try:
-		with open(uproject, encoding='utf-8-sig') as f:
-			association = json.load(f).get('EngineAssociation') or ''
-	except (OSError, ValueError, AttributeError):
-		association = ''
-	roots = [os.environ.get('UE_ROOT') or '']
-	if association and isinstance(association, str):
-		roots.append(registry_engine_root(association))
-		if os.environ.get('ProgramFiles'):
-			roots.append(os.path.join(os.environ['ProgramFiles'], 'Epic Games', 'UE_' + association))
-	for root in roots:
-		engine = os.path.join(root, 'Engine')
-		if root and os.path.isfile(os.path.join(engine, 'Binaries', 'Win64', 'UnrealEditor.exe')):
-			return engine
-	return ''
+	"""The Engine folder holding an editor binary, of the engine the project asks for (engine_check.py)."""
+	sys.path.insert(0, HERE)
+	import engine_check
+	root = engine_check.engine_root(uproject) or ''
+	engine = os.path.join(root, 'Engine')
+	return engine if root and os.path.isfile(os.path.join(engine, 'Binaries', 'Win64', 'UnrealEditor.exe')) else ''
 
 
 PROJECT = find_uproject()

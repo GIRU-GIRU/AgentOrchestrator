@@ -137,6 +137,7 @@ public static class StateClassifier
 
     private static readonly Func<AgentSnapshot, StateVerdict?>[] TURN_ENDED =
     [
+        LimitRefused,
         Queued,
         Declared,
         PartnerAnswered,
@@ -210,6 +211,12 @@ public static class StateClassifier
         }
 
         return new StateVerdict(AgentState.LaneBlocked, false, lane.Paused ? "paused by the editor hold" : $"queued #{lane.QueuePosition} for {lane.QueuedKind}");
+    }
+
+    private static StateVerdict? LimitRefused(AgentSnapshot agent)
+    {
+        var isQuiet = agent.RunningSubagents == 0 && agent.RunningCommands == 0;
+        return isQuiet && agent.LimitNote is { } note ? EditorHold(agent) ?? new StateVerdict(AgentState.Paused, false, note) : null;
     }
 
     /// <summary>

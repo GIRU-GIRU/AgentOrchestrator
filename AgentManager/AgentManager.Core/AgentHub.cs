@@ -1,3 +1,4 @@
+using AgentManager.Core.Accounts;
 using AgentManager.Core.Antigravity;
 using AgentManager.Core.Chat;
 using AgentManager.Core.Claude;
@@ -85,11 +86,15 @@ public sealed class AgentHub : IDisposable
 
     private readonly MasterAgentSetup? masterAgentSetup;
 
+    private readonly Accounts.AccountGuard? accountGuard;
+
     private readonly CodexMasterWatch codexMasterWatch;
 
     private readonly SessionResume resumes = new();
 
     private int launchingEditor;
+
+    private int handingOffSync;
 
     private readonly LaneWatch laneWatch;
 
@@ -108,12 +113,14 @@ public sealed class AgentHub : IDisposable
 
     private DateTimeOffset nextPrune;
 
-    public AgentHub(ManagerStore store, string claudeDir, string codexDir, string? livePath = null, DateTimeOffset? logonAt = null, MasterAgentSetup? masterAgentSetup = null, string? antigravityDir = null)
+    /// <param name="mayCheckDepot">Only the user's own copy asks p4 how far the workspace is behind when an editor appears; a screenshot or scratch run never runs p4.</param>
+    public AgentHub(ManagerStore store, string claudeDir, string codexDir, string? livePath = null, DateTimeOffset? logonAt = null, MasterAgentSetup? masterAgentSetup = null, Accounts.AccountGuard? accountGuard = null, bool mayCheckDepot = false, string? antigravityDir = null)
     {
         this.store = store;
-        laneWatch = new LaneWatch();
+        laneWatch = new LaneWatch(CheckDepot, mayCheckDepot);
         this.logonAt = logonAt;
         this.masterAgentSetup = masterAgentSetup;
+        this.accountGuard = accountGuard;
         codexMasterWatch = new CodexMasterWatch(masterAgentSetup?.ScriptFolder ?? Path.Combine(Path.GetTempPath(), "AgentManager", MasterAgent.PROMPT_FOLDER));
         claude = new ClaudeSource(claudeDir);
         codex = new CodexSource(codexDir);
@@ -972,6 +979,7 @@ public sealed class AgentHub : IDisposable
         try
         {
             AppLog.Info("ui", $"editor: launching for {stateDir}");
+            laneWatch.MarkOwnLaunch(DateTimeOffset.Now);
             using var manager = Process.GetCurrentProcess();
             var result = EditorLaunch.Run(stateDir, manager.Id, manager.StartTime.ToUniversalTime().Ticks, RunCommand);
             AppLog.Info("ui", "editor: " + result.How);
@@ -979,9 +987,75 @@ public sealed class AgentHub : IDisposable
         }
         finally
         {
+            laneWatch.MarkOwnLaunch(DateTimeOffset.Now);
             Volatile.Write(ref launchingEditor, 0);
             Changed?.Invoke();
         }
+    }
+
+    /// <summary>A sync is queued, running or just ended there: the editor button opens the editor without asking about syncing.</summary>
+    public bool IsSyncRecent(string stateDir) => laneWatch.IsSyncRecent(stateDir, DateTimeOffset.Now);
+
+    /// <summary>How far the workspace is behind the depot (a sync preview, read-only). A second or two; call it off the UI thread.</summary>
+    public BehindReport CheckDepot(string stateDir)
+    {
+        var failedKey = laneWatch.FailedSyncKey(stateDir);
+        var report = DepotSync.Check(stateDir, RunCommand);
+        laneWatch.NoteCheck(failedKey, report);
+        return report;
+    }
+
+    /// <summary>
+    /// A Sync button: types the sync prompt into MASTER AGENT's window the way his startup commands go (only into an empty box, read back before
+    /// Enter; <see cref="PromptTyping.TypeIfEmpty"/>), or his inbox when he has no console, and never runs <c>sync.py</c> itself (<see cref="SyncHandOff"/>).
+    /// Attaches to a console; call it off the UI thread.
+    /// </summary>
+    /// <returns>Null when he took it, else the one line the bar shows.</returns>
+    public string? AskMasterAgentToSync(string stateDir, bool thenLaunch)
+    {
+        if (Interlocked.Exchange(ref handingOffSync, 1) == 1)
+        {
+            AppLog.Info("ui", "sync: a second click while the first was being typed; ignored");
+            return null;
+        }
+
+        try
+        {
+            return HandOffSync(stateDir, thenLaunch);
+        }
+        finally
+        {
+            Volatile.Write(ref handingOffSync, 0);
+        }
+    }
+
+    private string? HandOffSync(string stateDir, bool thenLaunch)
+    {
+        var master = store.Read(data => MasterAgent.KeyOf(data.MasterAgent)) is { } key ? Find(key) : null;
+        var plan = SyncHandOff.Plan(master, master is not null && inboxOwners.ContainsKey(master.Key), thenLaunch);
+        var (isSent, how) = plan.Route switch
+        {
+            DeliveryRoute.Console => ConsoleInput.Attached(master!.Pid!.Value, console => PromptTyping.TypeIfEmpty(master.Kind, plan.Text, console, Thread.Sleep), why => (false, why)),
+            DeliveryRoute.Inbox => SendThroughInbox(master!.Key, plan.Text),
+            _ => (false, plan.Why),
+        };
+        AppLog.Info("ui", $"sync: the user pressed {(thenLaunch ? "SYNC + LAUNCH" : "SYNC")}; {(isSent ? "handed to MASTER AGENT: " : "not handed to MASTER AGENT: ")}{how}");
+        if (!isSent)
+        {
+            return plan.Note ?? SyncHandOff.NOT_TAKEN_NOTE;
+        }
+
+        laneWatch.NoteSyncHandedOff(stateDir, DateTimeOffset.Now);
+        Changed?.Invoke();
+        return null;
+    }
+
+    /// <summary>Closes the reminder.</summary>
+    public void DismissSyncReminder()
+    {
+        AppLog.Info("ui", "sync reminder dismissed");
+        laneWatch.DismissReminder();
+        Changed?.Invoke();
     }
 
     public void DismissProgress(string key)
@@ -1240,6 +1314,7 @@ public sealed class AgentHub : IDisposable
         }
 
         Phase("orchestrator");
+        accountGuard?.Tick(raw.Where(a => a.Kind != AgentKind.Antigravity).ToList(), claude.NewestUsage(), codex.NewestUsage(), ProjectFolder());
 
         var nextNames = new Dictionary<string, string>();
         claude.CollectNames(nextNames);
@@ -1260,9 +1335,9 @@ public sealed class AgentHub : IDisposable
         ObserveCategoryTokens(agents, now);
         var views = orchestrators.Values.Select(o => o.View(now, NameOf)).Where(v => v is not null).Cast<OrchestratorView>().ToArray();
         var error = orchestrators.Values.Select(o => o.Error).FirstOrDefault(e => e is not null);
-        var progress = laneWatch.Observe(views, now);
+        var progress = laneWatch.Observe(views, now, IsLaunchingEditor);
         Phase("lanes");
-        Current = new HubSnapshot(now, false, agents, resolved, views, error, ObserveStats(raw, now), progress);
+        Current = new HubSnapshot(now, false, agents, resolved, views, error, ObserveStats(raw, now), accountGuard?.Status, progress, laneWatch.Reminder);
         var liveKeys = raw.Where(a => a.IsAlive).Select(a => a.Key).ToHashSet();
         resumes.Observe(liveKeys, now);
         store.ChangeIf(data => data.PendingRestore.RemoveAll(window => liveKeys.Contains(window.Key)) > 0);
@@ -1318,7 +1393,7 @@ public sealed class AgentHub : IDisposable
 
             var lane = LaneOf(agent, now);
             var (rate, _) = rates.Sample(agent.Key, agent.Tokens.Total + agent.SubagentTokens, now);
-            var decorated = agent with { Lane = lane, TokenRate = rate, Bridges = BridgesOf(agent, byChannel, rawByKey, now), IsClosing = mark?.ClosingAt is not null, ClosingSince = mark?.ClosingAt };
+            var decorated = agent with { Lane = lane, TokenRate = rate, Bridges = BridgesOf(agent, byChannel, rawByKey, now), LimitNote = accountGuard?.NoteFor(agent), IsClosing = mark?.ClosingAt is not null, ClosingSince = mark?.ClosingAt };
             shown.Add((decorated, mark, isMasterAgent));
         }
 

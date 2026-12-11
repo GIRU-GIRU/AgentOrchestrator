@@ -14,3 +14,6 @@ __pycache__/
 
 # Unreal and orchestrator state of a host project
 Saved/
+
+# Orchestrator parity harness output (it holds commands from local transcripts)
+AgentManager/tools/orch-parity/out/

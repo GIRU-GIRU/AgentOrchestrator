@@ -45,7 +45,7 @@ Every second of a matched hold goes to one category; an instant two calls cover 
 | headless test | the editor run with `-game`, `-server` or automation arguments |
 | compile check | `-singlefile` and UHT runs |
 | waiting / polling | a sleep with nothing identifiable to wait for, or a sleep on a process that is not the editor |
-| orchestrator | `orch.cmd` or `orch.py` inside the hold |
+| orchestrator | `orch.cmd`, `orch.py`, `orch_engine.py` or `orch_shadow.py` inside the hold (`ORCH_SCRIPTS`) |
 | p4, shell, subagent, read / edit | `p4`; any other command; the `Agent` tool; file tools |
 | agent thinking | gaps between calls: the model's turn and API latency. Falls with the number of calls |
 | waiting on the user | a gap of `USER_WAIT_GAP_SECONDS` or more that ends in a human prompt |

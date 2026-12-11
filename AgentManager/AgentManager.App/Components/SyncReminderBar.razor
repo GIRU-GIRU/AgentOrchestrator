@@ -1,0 +1,24 @@
+@using AgentManager.Core.Orchestration
+
+@* An editor opened, by an agent most often, while the workspace is behind the depot. One line and one button; SYNC hands the sync to MASTER
+   AGENT (SyncHandOff), and the agent's launch never waits on it. When he could not take it, the bar says so in its one line (Note). *@
+<div class="syncask-bar">
+    <span class="syncask-bar-title">⇣ @(Note ?? "BEHIND BY " + Reminder.Report.BehindWords)</span>
+    <span class="spacer"></span>
+    <button class="syncask-go" @onclick="OnSync">SYNC</button>
+    <button class="laneprog-close" title="Not now" @onclick="OnDismiss">✕</button>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public SyncReminder Reminder { get; set; } = null!;
+
+    [Parameter]
+    public string? Note { get; set; }
+
+    [Parameter]
+    public EventCallback OnSync { get; set; }
+
+    [Parameter]
+    public EventCallback OnDismiss { get; set; }
+}

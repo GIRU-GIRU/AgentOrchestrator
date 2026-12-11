@@ -13,7 +13,7 @@ public partial class App : Application
     /// <summary>Capped, Chromium waits on vsync and queues frames, so a dragged card lags the pointer by about a frame more than uncapped. It still draws only when something changes, so a still canvas costs the same.</summary>
     private const string BROWSER_ARGUMENTS = "--disable-frame-rate-limit";
 
-    /// <summary>Only one manager acts for the user (serves the sfx exports, starts project agents from the SFX recorder). A <c>--screenshot</c> run never asks for it, so it cannot keep the user's copy from having it.</summary>
+    /// <summary>Only one manager acts for the user: it moves the logins (two would both switch, and both restart Codex's daemon), serves the sfx exports and starts project agents from the SFX recorder. A <c>--screenshot</c> run never asks for it, so it cannot keep the user's copy from having it.</summary>
     private const string USER_COPY = "AgentManager.UserCopy.";
 
     private ServiceProvider? services;
@@ -56,16 +56,22 @@ public partial class App : Application
         var hasScratchData = Environment.GetEnvironmentVariable("AGENTMANAGER_DATA") is not null;
         var isTestAskingForMasterAgent = Environment.GetEnvironmentVariable("AGENTMANAGER_MASTER_AGENT") == "1";
         var masterAgent = new MasterAgentSetup(Path.Combine(AppContext.BaseDirectory, MasterAgent.PROMPT_FOLDER, MasterAgent.PROMPT_FILE), MasterAgent.MayStartItself(e.Args.Contains("--screenshot"), hasScratchData, isTestAskingForMasterAgent), Path.Combine(appData, MasterAgent.PROMPT_FOLDER));
-        collection.AddSingleton(provider => new AgentHub(provider.GetRequiredService<ManagerStore>(), claudeDir, codexDir, Path.Combine(appData, "live.json"), AgentManager.Core.Windows.LogonSession.LogonAt(), masterAgent,
+        collection.AddSingleton(provider => new AgentHub(provider.GetRequiredService<ManagerStore>(), claudeDir, codexDir, Path.Combine(appData, "live.json"), AgentManager.Core.Windows.LogonSession.LogonAt(), masterAgent, provider.GetRequiredService<AgentManager.Core.Accounts.AccountGuard>(),
+            mayCheckDepot: (!e.Args.Contains("--screenshot") && !hasScratchData) || Environment.GetEnvironmentVariable("AGENTMANAGER_DEPOT_CHECK") == "1",
             antigravityDir: AgentManager.Core.Antigravity.AntigravitySource.DefaultDirectory()));
-        collection.AddSingleton<Desktop>();
-        collection.AddSingleton(new AgentManager.Core.Notes.NotesStore(Path.Combine(appData, "notes")));
+        collection.AddSingleton(new AgentManager.Core.Accounts.ClaudeAccounts(claudeDir, AgentManager.Core.Accounts.ClaudeAccounts.ConfigPathFor(claudeDir), Path.Combine(appData, "accounts"), script => AgentManager.Core.Windows.Launcher.EndWhatScriptRuns(script), AgentManager.Core.Windows.Launcher.IsScriptRunning));
+        collection.AddSingleton(new AgentManager.Core.Accounts.CodexAccounts(codexDir, Path.Combine(appData, "accounts", "codex"), AgentManager.Core.Windows.Launcher.IsScriptRunning));
+        var isTestAskingForAutoSwitch = Environment.GetEnvironmentVariable("AGENTMANAGER_AUTOSWITCH") == "1";
+        var mayMoveLogins = isTestAskingForAutoSwitch || (!e.Args.Contains("--screenshot") && !hasScratchData);
         var isOnlyManager = false;
-        if (!e.Args.Contains("--screenshot") && !hasScratchData)
+        if (mayMoveLogins)
         {
             userCopy = new Mutex(true, USER_COPY + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(claudeDir + "|" + codexDir))), out isOnlyManager);
         }
 
+        collection.AddSingleton(provider => new AgentManager.Core.Accounts.AccountGuard(provider.GetRequiredService<ManagerStore>(), provider.GetRequiredService<AgentManager.Core.Accounts.ClaudeAccounts>(), provider.GetRequiredService<AgentManager.Core.Accounts.CodexAccounts>(), new AgentManager.Core.Accounts.AccountSystem(), mayMoveLogins && isOnlyManager, AgentManager.Core.Windows.Launcher.AgentCommand(AgentManager.Core.Model.AgentKind.Codex).Trim('"'), fetcher: new AgentManager.Core.Accounts.HttpUsageFetcher()));
+        collection.AddSingleton<Desktop>();
+        collection.AddSingleton(new AgentManager.Core.Notes.NotesStore(Path.Combine(appData, "notes")));
         var recordings = new AgentManager.Core.Sfx.RecordingsStore(Path.Combine(appData, "recordings"));
         collection.AddSingleton(recordings);
         collection.AddSingleton<SfxRecorderLink>();

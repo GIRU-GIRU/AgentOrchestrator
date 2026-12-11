@@ -1,0 +1,32 @@
+@using AgentManager.Core.Orchestration
+
+@* Before the header button opens the editor while the workspace is behind the depot. One line and two buttons, as plain
+   as it can be; a click outside or Escape cancels. SYNC + LAUNCH hands both to MASTER AGENT (SyncHandOff); when he could not take
+   it the line says so (Note) and JUST LAUNCH still works. *@
+<div class="send-backdrop" @onclick="() => OnChoose.InvokeAsync(SyncLaunchChoice.Cancel)" @onkeydown="OnKey" tabindex="-1">
+    <aside class="syncask-panel" @onclick:stopPropagation="true">
+        <div class="syncask-big">⇣ @(Note ?? "BEHIND BY " + Behind)</div>
+        <div class="syncask-buttons">
+            <button class="syncask-go" @onclick="() => OnChoose.InvokeAsync(SyncLaunchChoice.SyncAndLaunch)">SYNC + LAUNCH</button>
+            <button class="syncask-plain" @onclick="() => OnChoose.InvokeAsync(SyncLaunchChoice.LaunchOnly)">JUST LAUNCH</button>
+        </div>
+    </aside>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public BehindReport Report { get; set; } = BehindReport.Failed("");
+
+    [Parameter]
+    public string? Note { get; set; }
+
+    [Parameter]
+    public EventCallback<SyncLaunchChoice> OnChoose { get; set; }
+
+    private string Behind => Report.BehindWords;
+
+    private Task OnKey(KeyboardEventArgs key)
+    {
+        return key.Key == "Escape" ? OnChoose.InvokeAsync(SyncLaunchChoice.Cancel) : Task.CompletedTask;
+    }
+}

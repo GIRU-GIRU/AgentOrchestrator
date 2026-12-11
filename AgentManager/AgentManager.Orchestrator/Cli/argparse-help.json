@@ -1,0 +1,98 @@
+{
+ "": {
+  "usage": "usage: orch [-h] [--owner OWNER] [--owner-pid OWNER_PID] [--as AS_NAME]\n            {status,acquire,queue,finish,cancel,release-pie,ready,begin,prepare,heartbeat,guard,transfer,reorder,recover,task,hold,inbox,msg,name,reap,config,hook,daemon} ...\n",
+  "help": "usage: orch [-h] [--owner OWNER] [--owner-pid OWNER_PID] [--as AS_NAME]\n            {status,acquire,queue,finish,cancel,release-pie,ready,begin,prepare,heartbeat,guard,transfer,reorder,recover,task,hold,inbox,msg,name,reap,config,hook,daemon} ...\n\nAgent Orchestrator (see .claude/scripts/orchestration.md)\n\npositional arguments:\n  {status,acquire,queue,finish,cancel,release-pie,ready,begin,prepare,heartbeat,guard,transfer,reorder,recover,task,hold,inbox,msg,name,reap,config,hook,daemon}\n    status              who holds what, who is waiting, what is running\n    acquire             queue and wait for a grant (default --wait 540)\n    queue               queue without waiting\n    release-pie         stop the PIE you left running for the user (finish\n                        --keep-pie)\n    transfer            hand your grant to another live agent\n    reorder             the Master Agent's queue control: move a queued grant\n                        to a position\n    recover             release a grant whose owner has stopped working\n                        (normally automatic)\n    task                multi-turn task ledger\n    hold                the user takes (on) or releases (off) the editor;\n                        agents pause at their next lane command\n    inbox               read your messages; `inbox <work>` also joins that\n                        channel and reads what waits on it; --wait N blocks up\n                        to N seconds for one\n    msg                 message another agent: --to <name or owner id> \"text\"\n                        (or --file <path>)\n    name                name yourself, so other agents can message you by name\n    reap                reconcile now\n\noptions:\n  -h, --help            show this help message and exit\n  --owner OWNER         stable unique id when not running under\n                        claude.exe/codex (e.g. codex:<session>)\n  --owner-pid OWNER_PID\n                        your persistent agent process id, when --owner is used\n  --as AS_NAME          any agent the orchestrator cannot identify: act as\n                        agent:<name>\n"
+ },
+ "status": {
+  "usage": "usage: orch status [-h] [--json] [--probe] [--history HISTORY]\n",
+  "help": "usage: orch status [-h] [--json] [--probe] [--history HISTORY]\n\noptions:\n  -h, --help         show this help message and exit\n  --json\n  --probe            ask the editor whether PIE is running (only when the lane\n                     is free)\n  --history HISTORY\n"
+ },
+ "acquire": {
+  "usage": "usage: orch acquire [-h] [--kind {PIE,Build,Editor,Sync,Test,Deploy}]\n                    [--purpose PURPOSE] [--requirements REQUIREMENTS]\n                    [--minutes MINUTES] [--wait WAIT] [--id ID]\n                    [--keep-processes] [--until-granted]\n",
+  "help": "usage: orch acquire [-h] [--kind {PIE,Build,Editor,Sync,Test,Deploy}]\n                    [--purpose PURPOSE] [--requirements REQUIREMENTS]\n                    [--minutes MINUTES] [--wait WAIT] [--id ID]\n                    [--keep-processes] [--until-granted]\n\noptions:\n  -h, --help            show this help message and exit\n  --kind {PIE,Build,Editor,Sync,Test,Deploy}\n  --purpose PURPOSE\n  --requirements REQUIREMENTS\n  --minutes MINUTES\n  --wait WAIT           seconds to block (default 540 for acquire, 0 for\n                        queue)\n  --id ID               keep waiting on this existing request\n  --keep-processes      leave launched test processes running for the user\n                        afterwards\n  --until-granted       block until granted or dropped, whatever --wait says:\n                        run it in the background and it wakes you once\n"
+ },
+ "queue": {
+  "usage": "usage: orch queue [-h] [--kind {PIE,Build,Editor,Sync,Test,Deploy}]\n                  [--purpose PURPOSE] [--requirements REQUIREMENTS]\n                  [--minutes MINUTES] [--wait WAIT] [--id ID]\n                  [--keep-processes] [--until-granted]\n",
+  "help": "usage: orch queue [-h] [--kind {PIE,Build,Editor,Sync,Test,Deploy}]\n                  [--purpose PURPOSE] [--requirements REQUIREMENTS]\n                  [--minutes MINUTES] [--wait WAIT] [--id ID]\n                  [--keep-processes] [--until-granted]\n\noptions:\n  -h, --help            show this help message and exit\n  --kind {PIE,Build,Editor,Sync,Test,Deploy}\n  --purpose PURPOSE\n  --requirements REQUIREMENTS\n  --minutes MINUTES\n  --wait WAIT           seconds to block (default 540 for acquire, 0 for\n                        queue)\n  --id ID               keep waiting on this existing request\n  --keep-processes      leave launched test processes running for the user\n                        afterwards\n  --until-granted       block until granted or dropped, whatever --wait says:\n                        run it in the background and it wakes you once\n"
+ },
+ "finish": {
+  "usage": "usage: orch finish [-h] [--id ID] [--evidence EVIDENCE] [--keep-processes]\n                   [--keep-pie]\n",
+  "help": "usage: orch finish [-h] [--id ID] [--evidence EVIDENCE] [--keep-processes]\n                   [--keep-pie]\n\noptions:\n  -h, --help           show this help message and exit\n  --id ID\n  --evidence EVIDENCE\n  --keep-processes\n  --keep-pie           leave the PIE running for the user; it is stopped at\n                       their next prompt to you\n"
+ },
+ "cancel": {
+  "usage": "usage: orch cancel [-h] [--id ID] [--evidence EVIDENCE] [--keep-processes]\n                   [--keep-pie]\n",
+  "help": "usage: orch cancel [-h] [--id ID] [--evidence EVIDENCE] [--keep-processes]\n                   [--keep-pie]\n\noptions:\n  -h, --help           show this help message and exit\n  --id ID\n  --evidence EVIDENCE\n  --keep-processes\n  --keep-pie           leave the PIE running for the user; it is stopped at\n                       their next prompt to you\n"
+ },
+ "release-pie": {
+  "usage": "usage: orch release-pie [-h] [--master] [--past-holder] [--reason REASON]\n",
+  "help": "usage: orch release-pie [-h] [--master] [--past-holder] [--reason REASON]\n\noptions:\n  -h, --help       show this help message and exit\n  --master         the Master Agent's override: stop a PIE that blocks the\n                   lane\n  --past-holder    with --master: the lane holder is blocked by that PIE,\n                   checked just now\n  --reason REASON  why, for the journal; --master needs it\n"
+ },
+ "ready": {
+  "usage": "usage: orch ready [-h] [--id ID] [--code-evidence CODE_EVIDENCE]\n                  [--blueprint-evidence BLUEPRINT_EVIDENCE]\n                  [--schedule-evidence SCHEDULE_EVIDENCE]\n                  [--evidence EVIDENCE] [--editor-pid EDITOR_PID] [--map MAP]\n",
+  "help": "usage: orch ready [-h] [--id ID] [--code-evidence CODE_EVIDENCE]\n                  [--blueprint-evidence BLUEPRINT_EVIDENCE]\n                  [--schedule-evidence SCHEDULE_EVIDENCE]\n                  [--evidence EVIDENCE] [--editor-pid EDITOR_PID] [--map MAP]\n\noptions:\n  -h, --help            show this help message and exit\n  --id ID\n  --code-evidence CODE_EVIDENCE\n  --blueprint-evidence BLUEPRINT_EVIDENCE\n  --schedule-evidence SCHEDULE_EVIDENCE\n  --evidence EVIDENCE\n  --editor-pid EDITOR_PID\n  --map MAP\n"
+ },
+ "begin": {
+  "usage": "usage: orch begin [-h] [--id ID] [--code-evidence CODE_EVIDENCE]\n                  [--blueprint-evidence BLUEPRINT_EVIDENCE]\n                  [--schedule-evidence SCHEDULE_EVIDENCE]\n                  [--evidence EVIDENCE] [--editor-pid EDITOR_PID] [--map MAP]\n",
+  "help": "usage: orch begin [-h] [--id ID] [--code-evidence CODE_EVIDENCE]\n                  [--blueprint-evidence BLUEPRINT_EVIDENCE]\n                  [--schedule-evidence SCHEDULE_EVIDENCE]\n                  [--evidence EVIDENCE] [--editor-pid EDITOR_PID] [--map MAP]\n\noptions:\n  -h, --help            show this help message and exit\n  --id ID\n  --code-evidence CODE_EVIDENCE\n  --blueprint-evidence BLUEPRINT_EVIDENCE\n  --schedule-evidence SCHEDULE_EVIDENCE\n  --evidence EVIDENCE\n  --editor-pid EDITOR_PID\n  --map MAP\n"
+ },
+ "prepare": {
+  "usage": "usage: orch prepare [-h] [--id ID] [--code-evidence CODE_EVIDENCE]\n                    [--blueprint-evidence BLUEPRINT_EVIDENCE]\n                    [--schedule-evidence SCHEDULE_EVIDENCE]\n                    [--evidence EVIDENCE] [--editor-pid EDITOR_PID]\n                    [--map MAP]\n",
+  "help": "usage: orch prepare [-h] [--id ID] [--code-evidence CODE_EVIDENCE]\n                    [--blueprint-evidence BLUEPRINT_EVIDENCE]\n                    [--schedule-evidence SCHEDULE_EVIDENCE]\n                    [--evidence EVIDENCE] [--editor-pid EDITOR_PID]\n                    [--map MAP]\n\noptions:\n  -h, --help            show this help message and exit\n  --id ID\n  --code-evidence CODE_EVIDENCE\n  --blueprint-evidence BLUEPRINT_EVIDENCE\n  --schedule-evidence SCHEDULE_EVIDENCE\n  --evidence EVIDENCE\n  --editor-pid EDITOR_PID\n  --map MAP\n"
+ },
+ "heartbeat": {
+  "usage": "usage: orch heartbeat [-h] [--id ID] [--code-evidence CODE_EVIDENCE]\n                      [--blueprint-evidence BLUEPRINT_EVIDENCE]\n                      [--schedule-evidence SCHEDULE_EVIDENCE]\n                      [--evidence EVIDENCE] [--editor-pid EDITOR_PID]\n                      [--map MAP]\n",
+  "help": "usage: orch heartbeat [-h] [--id ID] [--code-evidence CODE_EVIDENCE]\n                      [--blueprint-evidence BLUEPRINT_EVIDENCE]\n                      [--schedule-evidence SCHEDULE_EVIDENCE]\n                      [--evidence EVIDENCE] [--editor-pid EDITOR_PID]\n                      [--map MAP]\n\noptions:\n  -h, --help            show this help message and exit\n  --id ID\n  --code-evidence CODE_EVIDENCE\n  --blueprint-evidence BLUEPRINT_EVIDENCE\n  --schedule-evidence SCHEDULE_EVIDENCE\n  --evidence EVIDENCE\n  --editor-pid EDITOR_PID\n  --map MAP\n"
+ },
+ "guard": {
+  "usage": "usage: orch guard [-h] [--operation {Work,Compile,PieStart,PieStop,Inspect}]\n",
+  "help": "usage: orch guard [-h] [--operation {Work,Compile,PieStart,PieStop,Inspect}]\n\noptions:\n  -h, --help            show this help message and exit\n  --operation {Work,Compile,PieStart,PieStop,Inspect}\n"
+ },
+ "transfer": {
+  "usage": "usage: orch transfer [-h] [--id ID] --to TO\n",
+  "help": "usage: orch transfer [-h] [--id ID] --to TO\n\noptions:\n  -h, --help  show this help message and exit\n  --id ID\n  --to TO\n"
+ },
+ "reorder": {
+  "usage": "usage: orch reorder [-h] --id ID --to TO --reason REASON\n",
+  "help": "usage: orch reorder [-h] --id ID --to TO --reason REASON\n\noptions:\n  -h, --help       show this help message and exit\n  --id ID\n  --to TO          1 is next in line\n  --reason REASON\n"
+ },
+ "recover": {
+  "usage": "usage: orch recover [-h] --id ID [--reason REASON] [--handoff-confirmed]\n",
+  "help": "usage: orch recover [-h] --id ID [--reason REASON] [--handoff-confirmed]\n\noptions:\n  -h, --help           show this help message and exit\n  --id ID\n  --reason REASON\n  --handoff-confirmed\n"
+ },
+ "task": {
+  "usage": "usage: orch task [-h] [--next NEXT] [--files FILES] [--on ON] [--why WHY]\n                 [--evidence EVIDENCE] [--note NOTE] [--to TO] [--all]\n                 {start,update,block,test,done,cancel,handoff,claim,list}\n                 [id_or_title]\n",
+  "help": "usage: orch task [-h] [--next NEXT] [--files FILES] [--on ON] [--why WHY]\n                 [--evidence EVIDENCE] [--note NOTE] [--to TO] [--all]\n                 {start,update,block,test,done,cancel,handoff,claim,list}\n                 [id_or_title]\n\npositional arguments:\n  {start,update,block,test,done,cancel,handoff,claim,list}\n  id_or_title\n\noptions:\n  -h, --help            show this help message and exit\n  --next NEXT\n  --files FILES\n  --on ON\n  --why WHY\n  --evidence EVIDENCE\n  --note NOTE\n  --to TO\n  --all\n"
+ },
+ "hold": {
+  "usage": "usage: orch hold [-h] [--by BY] [--reason REASON] [--source SOURCE]\n                 [--stop-pie] [--stopped-pie] [--user-asked] [--wait WAIT]\n                 [--json]\n                 [{on,off,wait,status}]\n",
+  "help": "usage: orch hold [-h] [--by BY] [--reason REASON] [--source SOURCE]\n                 [--stop-pie] [--stopped-pie] [--user-asked] [--wait WAIT]\n                 [--json]\n                 [{on,off,wait,status}]\n\npositional arguments:\n  {on,off,wait,status}\n\noptions:\n  -h, --help            show this help message and exit\n  --by BY\n  --reason REASON\n  --source SOURCE       who flipped it: cli | editor\n  --stop-pie            stop the lane holder's PIE before taking the editor\n  --stopped-pie         the caller already stopped the lane holder's PIE\n  --user-asked          an agent flipping the hold because the user asked it\n                        to in chat\n  --wait WAIT           hold wait: seconds to block\n  --json\n"
+ },
+ "inbox": {
+  "usage": "usage: orch inbox [-h] [--wait WAIT] [channel]\n",
+  "help": "usage: orch inbox [-h] [--wait WAIT] [channel]\n\npositional arguments:\n  channel\n\noptions:\n  -h, --help   show this help message and exit\n  --wait WAIT\n"
+ },
+ "msg": {
+  "usage": "usage: orch msg [-h] --to TO [--file FILE] [text]\n",
+  "help": "usage: orch msg [-h] --to TO [--file FILE] [text]\n\npositional arguments:\n  text\n\noptions:\n  -h, --help   show this help message and exit\n  --to TO\n  --file FILE\n"
+ },
+ "name": {
+  "usage": "usage: orch name [-h] agent_name\n",
+  "help": "usage: orch name [-h] agent_name\n\npositional arguments:\n  agent_name\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "reap": {
+  "usage": "usage: orch reap [-h]\n",
+  "help": "usage: orch reap [-h]\n\noptions:\n  -h, --help  show this help message and exit\n"
+ },
+ "config": {
+  "usage": "usage: orch config [-h] {resurrect,lane-turn} {on,off}\n",
+  "help": "usage: orch config [-h] {resurrect,lane-turn} {on,off}\n\npositional arguments:\n  {resurrect,lane-turn}\n  {on,off}\n\noptions:\n  -h, --help            show this help message and exit\n"
+ },
+ "hook": {
+  "usage": "usage: orch hook [-h] [--payload-file PAYLOAD_FILE] event\n",
+  "help": "usage: orch hook [-h] [--payload-file PAYLOAD_FILE] event\n\npositional arguments:\n  event\n\noptions:\n  -h, --help            show this help message and exit\n  --payload-file PAYLOAD_FILE\n"
+ },
+ "daemon": {
+  "usage": "usage: orch daemon [-h]\n",
+  "help": "usage: orch daemon [-h]\n\noptions:\n  -h, --help  show this help message and exit\n"
+ }
+}

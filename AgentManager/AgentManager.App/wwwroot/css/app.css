@@ -186,6 +186,18 @@ button {
     font-weight: 700;
 }
 
+.usage-alert {
+    color: var(--accent);
+    max-width: 60ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.usage-alert.usage-bad {
+    color: var(--red);
+}
+
 .orch-hold {
     color: var(--orange);
     font-weight: 700;
@@ -3506,6 +3518,215 @@ body.canvas-selecting * {
     padding: 10px 6px;
 }
 
+/* usage panel (b): flat bars that fill with what is left; green plenty, yellow low, red at or about to hit the limit, grey unknown */
+.send-panel.usage-panel {
+    width: min(980px, calc(100vw - 32px));
+}
+
+.usage-body {
+    overflow: hidden auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding-right: 4px;
+}
+
+.usage-provider {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.usage-provider-name {
+    color: var(--bright);
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+
+.usage-total,
+.usage-meter {
+    display: grid;
+    grid-template-columns: 150px minmax(160px, 1fr) 110px 90px 170px;
+    gap: 14px;
+    align-items: center;
+}
+
+.usage-total {
+    grid-template-columns: 150px minmax(160px, 1fr) 110px 260px;
+    padding: 10px 12px;
+    background: var(--panel2);
+    border: 1px solid var(--line2);
+}
+
+.usage-total-name {
+    color: var(--bright);
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.usage-total-counts {
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.usage-account {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--dim2);
+}
+
+.usage-account.ready {
+    border-left-color: var(--green);
+}
+
+.usage-account.low {
+    border-left-color: var(--yellow);
+}
+
+.usage-account.out,
+.usage-account.failed {
+    border-left-color: var(--red);
+}
+
+.usage-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.usage-email {
+    color: var(--bright);
+    font-size: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.usage-tag {
+    padding: 0 6px;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-size: 11px;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.usage-pill {
+    padding: 2px 10px;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: .04em;
+    white-space: nowrap;
+    color: var(--bg);
+    background: var(--dim);
+}
+
+.usage-pill.ready {
+    background: var(--green);
+}
+
+.usage-pill.low {
+    background: var(--yellow);
+}
+
+.usage-pill.out {
+    background: var(--red);
+}
+
+.usage-pill.failed {
+    background: transparent;
+    border: 1px solid var(--red);
+    color: var(--red);
+}
+
+.usage-reason {
+    color: var(--red);
+}
+
+.usage-credits {
+    color: var(--accent);
+}
+
+.usage-name {
+    color: var(--text);
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.usage-bar {
+    height: 14px;
+    background: var(--bg2);
+    border: 1px solid var(--line2);
+}
+
+.usage-fill {
+    display: block;
+    height: 100%;
+    background: var(--dim);
+}
+
+.usage-fill.plenty {
+    background: var(--green);
+}
+
+.usage-fill.low {
+    background: var(--yellow);
+}
+
+.usage-fill.out {
+    background: var(--red);
+}
+
+.usage-big {
+    font-size: 16px;
+    font-weight: 700;
+    white-space: nowrap;
+    color: var(--bright);
+}
+
+.usage-big.plenty {
+    color: var(--green);
+}
+
+.usage-big.low {
+    color: var(--yellow);
+}
+
+.usage-big.out {
+    color: var(--red);
+}
+
+.usage-used,
+.usage-reset {
+    color: var(--dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.usage-note {
+    font-size: 11.5px;
+}
+
+.usage-foot {
+    font-size: 11px;
+}
+
+.usage-foot b {
+    color: var(--text);
+}
+
 .send-backdrop {
     position: fixed;
     inset: 0;
@@ -4771,3 +4992,70 @@ body.canvas-selecting * {
     white-space: nowrap;
 }
 
+/* The sync question: the reminder bar after an agent opened the editor (SyncReminderBar) and the header button's prompt (SyncLaunchPrompt).
+   One line in the sync's purple and one raised button to say yes. */
+.syncask-bar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 8px;
+    padding: 10px 14px;
+    border: 1px solid color-mix(in srgb, var(--editor) 60%, transparent);
+    border-left: 5px solid var(--editor);
+    border-radius: 6px;
+    background: linear-gradient(to right, color-mix(in srgb, var(--editor) 16%, var(--panel)), var(--panel) 75%);
+}
+
+.syncask-bar-title,
+.syncask-big {
+    font: 800 24px/1 var(--ui);
+    letter-spacing: .06em;
+    color: var(--editor);
+    white-space: nowrap;
+}
+
+.syncask-go,
+.syncask-plain {
+    font: 800 15px/1 var(--ui);
+    letter-spacing: .06em;
+    padding: 10px 20px;
+    border-radius: 6px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.syncask-go {
+    border: 1px solid color-mix(in srgb, var(--editor) 60%, #000);
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--editor) 82%, #fff), var(--editor) 55%, color-mix(in srgb, var(--editor) 78%, #000));
+    color: #fff;
+    text-shadow: 0 1px 0 rgba(0, 0, 0, .35);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 2px 0 color-mix(in srgb, var(--editor) 40%, #000);
+}
+
+.syncask-plain {
+    border: 1px solid var(--line2);
+    background: var(--panel2);
+    color: var(--text);
+}
+
+.syncask-go:hover,
+.syncask-plain:hover {
+    filter: brightness(1.15);
+}
+
+.syncask-panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 22px;
+    padding: 28px 36px;
+    border: 1px solid color-mix(in srgb, var(--editor) 55%, var(--line2));
+    border-radius: 8px;
+    background: var(--panel);
+    box-shadow: 0 0 40px -12px var(--editor);
+}
+
+.syncask-buttons {
+    display: flex;
+    gap: 14px;
+}

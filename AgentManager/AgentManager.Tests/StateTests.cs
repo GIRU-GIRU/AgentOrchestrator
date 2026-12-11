@@ -44,6 +44,33 @@ public sealed class StateClassifierTests
     }
 
     [Fact]
+    public void ATurnTheUsageLimitRefusedIsPausedAndSaysWhy()
+    {
+        var stopped = Agent(working: false) with { LimitStopAt = NOW, LimitNote = "stopped on the usage limit, which resets Sat 10:46" };
+
+        var verdict = StateClassifier.Classify(stopped, null);
+
+        Assert.Equal(AgentState.Paused, verdict.State);
+        Assert.Contains("usage limit", verdict.Reason);
+    }
+
+    [Fact]
+    public void AnOpenDialogStillBeatsAUsageLimitStop()
+    {
+        var asking = Agent(working: false) with { LimitNote = "stopped on the usage limit", WaitingFor = "permission" };
+
+        Assert.Equal(AgentState.NeedsInput, StateClassifier.Classify(asking, null).State);
+    }
+
+    [Fact]
+    public void AStopWithNoNoteReadsAsBefore()
+    {
+        var stopped = Agent(working: false) with { LimitStopAt = NOW, LastTextAt = NOW };
+
+        Assert.Equal(AgentState.Finished, StateClassifier.Classify(stopped, null).State);
+    }
+
+    [Fact]
     public void TurnEndedWithoutAQuestionIsFinished()
     {
         var finished = Agent(working: false) with { LastTextAt = NOW };

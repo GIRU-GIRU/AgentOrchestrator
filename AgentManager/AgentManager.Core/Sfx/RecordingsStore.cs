@@ -125,14 +125,8 @@ public sealed partial class RecordingsStore
     public string TrashDirectory => Path.Combine(TakesDirectory, ".trash");
 
     /// <summary>
-    /// Where the one voice every character shared lived until voices became per character: <see cref="AdoptSharedVoice"/> moves it
-    /// into a character's voice at startup.
-    /// </summary>
-    public string ConversationFile => Path.Combine(Directory, "conversation.json");
-
-    /// <summary>
     /// One voice per character: each character's
-    /// conversation with the SFX agent, a turn list as <c>conversation.json</c> was, and the knobs as last set for it, named in
+    /// conversation with the SFX agent, a turn list, and the knobs as last set for it, named in
     /// <c>index.json</c>. The empty character is the unfiled takes' voice.
     /// </summary>
     public string VoicesDirectory => Path.Combine(Directory, "voices");
@@ -522,41 +516,6 @@ public sealed partial class RecordingsStore
         lock (gate)
         {
             return ReadVoiceIndex().Select(entry => entry.Character).ToList();
-        }
-    }
-
-    /// <summary>
-    /// The one shared voice of the recorder before voices were per character goes to the character it was being made for: the
-    /// character of the take its last export was asked on, else of the newest take, else unfiled. A character that already has a
-    /// voice keeps it, and the shared one is archived instead. Nothing is deleted. Returns where it went, or null when there was none.
-    /// </summary>
-    public string? AdoptSharedVoice(IReadOnlyDictionary<string, double> knobsAsLastSet)
-    {
-        lock (gate)
-        {
-            if (!File.Exists(ConversationFile))
-            {
-                return null;
-            }
-
-            var turns = ReadTurns(ConversationFile);
-            var takes = Infos(TakesDirectory).Concat(Infos(TrashDirectory)).ToList();
-            var asked = turns.LastOrDefault(turn => turn.PendingTake.Length > 0)?.PendingTake;
-            var character = takes.FirstOrDefault(take => take.Id == asked)?.Character ?? Infos(TakesDirectory).FirstOrDefault()?.Character ?? "";
-            var index = ReadVoiceIndex();
-            if (VoiceEntry(index, character) is not null)
-            {
-                ArchiveFile(ConversationFile, "conversation", DateTimeOffset.Now);
-                AppLog.Info("sfx", $"the shared voice was archived: {(character.Length == 0 ? "unfiled" : character)} has a voice of its own");
-                return null;
-            }
-
-            var entry = AddVoice(index, character);
-            entry.Knobs = knobsAsLastSet.Count > 0 ? new(knobsAsLastSet) : null;
-            WriteVoiceIndex(index);
-            File.Move(ConversationFile, Path.Combine(VoicesDirectory, entry.File), overwrite: true);
-            AppLog.Info("sfx", $"the shared voice is now {(character.Length == 0 ? "unfiled" : character)}'s ({turns.Count} turns)");
-            return character;
         }
     }
 

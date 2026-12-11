@@ -1928,6 +1928,235 @@ def test_an_old_engine_path_is_refused():
 
 
 
+def load_tool(name):
+	import importlib.util
+	path = os.path.join(orch.PROJECT, '.claude', 'scripts', 'tools', name + '.py')
+	spec = importlib.util.spec_from_file_location('orchtest_' + name, path)
+	module = importlib.util.module_from_spec(spec)
+	spec.loader.exec_module(module)
+	return module
+
+
+def write_engine(folder, major, minor, patch=0):
+	os.makedirs(os.path.join(folder, 'Engine', 'Build'), exist_ok=True)
+	with open(os.path.join(folder, 'Engine', 'Build', 'Build.version'), 'w') as f:
+		json.dump({'MajorVersion': major, 'MinorVersion': minor, 'PatchVersion': patch}, f)
+
+
+def test_engine_check_finds_the_engine_the_project_asks_for():
+	reset()
+	ec = load_tool('engine_check')
+	folder = tempfile.mkdtemp(dir=STATE)
+	project = os.path.join(folder, 'MyGame.uproject')
+	with open(project, 'w') as f:
+		json.dump({'EngineAssociation': '5.6'}, f)
+	launcher = os.path.join(folder, 'LauncherInstalled.dat')
+	old_engine, new_engine, default_root = (os.path.join(folder, name) for name in ('UE_old', 'UE_new', 'Default'))
+	write_engine(old_engine, 5, 5)
+	registry = {}
+	saved_env = os.environ.pop('UE_ROOT', None)
+	ec.LAUNCHER_LIST, ec.LAUNCHER_DEFAULT_ROOT = launcher, default_root
+	ec.registry_value = lambda hive, key, name: registry.get((hive, key, name))
+	try:
+		with open(launcher, 'w') as f:
+			json.dump({'InstallationList': [{'AppName': 'UE_5.6', 'InstallLocation': old_engine}]}, f)
+		code, line = ec.check(project)
+		check('an engine the Launcher lists that holds another version is missing, and says why', code == ec.EXIT_MISSING and 'ENGINE CHECK' in line and '5.5.0' in line, line)
+		write_engine(new_engine, 5, 6, 1)
+		with open(launcher, 'w') as f:
+			json.dump({'InstallationList': [{'AppName': 'UE_5.6', 'InstallLocation': new_engine}]}, f)
+		code, line = ec.check(project)
+		check('the Launcher\'s own entry is found', code == ec.EXIT_FOUND and '5.6.1' in line and ec.engine_root(project) == new_engine, line)
+		os.remove(launcher)
+		write_engine(os.path.join(default_root, 'UE_5.6'), 5, 6)
+		check('then the Launcher\'s default folder', ec.engine_root(project) == os.path.join(default_root, 'UE_5.6'))
+		with open(project, 'w') as f:
+			json.dump({'EngineAssociation': '{ABCD-1234}'}, f)
+		check('a source build with no registration is missing', ec.check(project)[0] == ec.EXIT_MISSING)
+		registry[('HKEY_CURRENT_USER', ec.SOURCE_BUILDS_KEY, '{ABCD-1234}')] = new_engine
+		check('a source build is found by its registration', ec.engine_root(project) == new_engine)
+		os.environ['UE_ROOT'] = old_engine
+		check('UE_ROOT wins', ec.engine_root(project) == old_engine)
+		with open(project, 'w') as f:
+			json.dump({'EngineAssociation': '5.6'}, f)
+		check('even with another version: it is an explicit override, so no ENGINE CHECK', ec.check(project)[0] == ec.EXIT_FOUND and 'UE_ROOT wins' in ec.check(project)[1])
+		with open(project, 'w') as f:
+			json.dump({'EngineAssociation': '{ABCD-1234}'}, f)
+		os.environ['UE_ROOT'] = os.path.join(folder, 'nothing')
+		check('a UE_ROOT that holds no engine is passed over', ec.engine_root(project) == new_engine)
+		with open(project, 'w') as f:
+			json.dump({}, f)
+		check('no EngineAssociation cannot tell', ec.check(project)[0] == ec.EXIT_UNKNOWN)
+		check('no project cannot tell', ec.check(os.path.join(folder, 'None.uproject'))[0] == ec.EXIT_UNKNOWN)
+	finally:
+		os.environ.pop('UE_ROOT', None)
+		if saved_env is not None:
+			os.environ['UE_ROOT'] = saved_env
+
+
+def test_the_session_brief_warns_of_a_missing_engine():
+	reset()
+	folder = tempfile.mkdtemp(dir=STATE)
+	path = os.path.join(folder, 'MyGame.uproject')
+	with open(path, 'w') as f:
+		json.dump({'EngineAssociation': '1.0'}, f)
+	real, saved_env = orch.UPROJECT, os.environ.pop('UE_ROOT', None)
+	orch.use_project(path)
+	try:
+		line = orch.engine_check_line()
+		check('an engine this machine lacks reads ENGINE CHECK', line.startswith('ENGINE CHECK') and 'MyGame.uproject' in line, line)
+		engine = os.path.join(folder, 'UE')
+		write_engine(engine, 1, 0)
+		os.environ['UE_ROOT'] = engine
+		check('with the engine there it says nothing', orch.engine_check_line() == '')
+		check('and the engine is where remote execution is looked for', engine in orch.engine_roots())
+	finally:
+		orch.use_project(real)
+		os.environ.pop('UE_ROOT', None)
+		if saved_env is not None:
+			os.environ['UE_ROOT'] = saved_env
+
+
+def test_engine_switch():
+	reset()
+	real_path = orch.ENGINE_PATH
+	orch.ENGINE_PATH = os.path.join(orch.STATE_DIR, 'engine')
+	exe = os.path.join(orch.STATE_DIR, 'orch.exe')
+	try:
+		check('no switch file: orch.py answers', orch.csharp_engine() is None)
+		with open(orch.ENGINE_PATH, 'w') as f:
+			f.write('python\n')
+		check('switch says python: orch.py answers', orch.csharp_engine() is None)
+		with open(orch.ENGINE_PATH, 'w') as f:
+			f.write('csharp\n%s\n' % exe)
+		check('switch says csharp but the exe is missing: orch.py still answers', orch.csharp_engine() is None)
+		open(exe, 'w').close()
+		check('switch says csharp and the exe exists: the exe answers', orch.csharp_engine() == exe)
+	finally:
+		orch.ENGINE_PATH = real_path
+
+
+def test_the_shadow_compares_both_answers():
+	reset()
+	import orch_shadow
+	state = tempfile.mkdtemp(dir=STATE)
+	db = os.path.join(state, 'orch.db')
+	sqlite3.connect(db).close()
+	stub = os.path.join(state, 'stub.cmd')
+	with open(stub, 'w', newline='') as f:
+		f.write('@echo off\r\nif "%ORCH_SHADOW%"=="" exit /b 9\r\nif "%ORCH_NO_DAEMON%%ORCH_NO_EDITOR%"=="11" echo same\r\n')
+	saved = sys.stdout
+	check('with no switch file the shadow stays off', orch_shadow.run(lambda argv: 0, ['status'], state, db, state) == 0 and not os.path.exists(os.path.join(state, 'shadow')))
+	os.makedirs(os.path.join(state, 'shadow'))
+	with open(os.path.join(state, 'shadow', 'on'), 'w') as f:
+		f.write(stub + '\n')
+
+	def python_side(argv):
+		print('same')
+		return 0
+	sys.stdout = io.StringIO()
+	try:
+		code = orch_shadow.run(python_side, ['status'], state, db, state)
+	finally:
+		sys.stdout = saved
+	check('orch.py\'s answer stands', code == 0)
+	with open(os.path.join(state, 'shadow', 'shadow.log'), encoding='utf-8') as f:
+		entries = [json.loads(line) for line in f]
+	check('the exe ran on a copy of the state, with the shadow switches set, and matched', entries and entries[-1].get('equal') is True, repr(entries))
+	sys.stdout = io.StringIO()
+	try:
+		orch_shadow.run(lambda argv: print('other') or 0, ['status'], state, db, state)
+	finally:
+		sys.stdout = saved
+	with open(os.path.join(state, 'shadow', 'shadow.log'), encoding='utf-8') as f:
+		last = json.loads(f.read().splitlines()[-1])
+	check('a different answer is logged as such', last.get('equal') is False and 'other' in last['python']['out'], repr(last))
+	check('the daemon is never shadowed', orch_shadow._action(['--owner', 'x', 'daemon']) == 'daemon' and 'daemon' in orch_shadow.SKIPPED_ACTIONS)
+
+
+SYNC_CHANGES = '... change 12\n... user someone\n... time 1700000000\n... desc Fix the menu\n\n... change 11\n... user other\n... time 1699999000\n... desc Add a level\n'
+
+
+def fake_p4(answers, calls):
+	def p4(*arguments, timeout=0):
+		calls.append(arguments)
+		for prefix, answer in answers:
+			if arguments[:len(prefix)] == prefix:
+				return answer
+		return 0, '', ''
+	return p4
+
+
+def test_the_sync_check_reports_what_is_behind():
+	reset()
+	sync = load_tool('sync')
+	folder = tempfile.mkdtemp(dir=STATE)
+	sync.PROGRESS_PATH = os.path.join(folder, 'progress', 'sync.json')
+	calls = []
+	sync.p4 = fake_p4([
+		(('changes', '-s', 'submitted', '-m1'), (0, "Change 12 on 2000/01/01 by someone@ws 'Fix the menu'\n", '')),
+		(('changes', '-m1'), (0, "Change 10 on 2000/01/01 by someone@ws 'Older'\n", '')),
+		(('sync', '-n'), (0, '//stream/Source/Game/A.cpp#3 - updating C:\\p\\Source\\Game\\A.cpp\n'
+			'//stream/Content/B.uasset#2 - updating C:\\p\\Content\\B.uasset\n//stream/Game.uproject#4 - updating C:\\p\\Game.uproject\n',
+			'//stream/Source/Game/C.h - must resolve #5 before submitting\n')),
+		(('-ztag', 'changes'), (0, SYNC_CHANGES, '')),
+	], calls)
+	out = io.StringIO()
+	with contextlib.redirect_stdout(out):
+		code = sync.check()
+	answer = json.loads(out.getvalue())
+	check('the check answers in one JSON line', code == 0 and answer['error'] == '', out.getvalue())
+	check('with have and head', answer['have'] == 10 and answer['head'] == 12, repr(answer))
+	check('and the files, content and code coming', (answer['files'], answer['content'], answer['code']) == (4, 1, 3), repr(answer))
+	check('and the changes, newest first, with who and when', answer['changes'] == 2 and answer['recent'][0] == {'change': 12, 'who': 'someone', 'time': 1700000000, 'desc': 'Fix the menu'}, repr(answer))
+	check('the workspace is the project folder, as p4 maps it, with no depot path', all('//' not in ' '.join(c) for c in calls if c[0] != '-x'), repr(calls))
+	os.makedirs(os.path.dirname(sync.PROGRESS_PATH))
+	with open(sync.PROGRESS_PATH, 'w') as f:
+		json.dump({'state': 'failed', 'summary': 'A.cpp did not sync'}, f)
+	sync.p4 = fake_p4([(('changes', '-s', 'submitted', '-m1'), (0, "Change 12 on 2000/01/01 by someone@ws 'x'\n", '')),
+		(('changes', '-m1'), (0, "Change 12 on 2000/01/01 by someone@ws 'x'\n", ''))], calls)
+	with contextlib.redirect_stdout(io.StringIO()):
+		sync.check()
+	with open(sync.PROGRESS_PATH) as f:
+		progress = json.load(f)
+	check('a failed sync finished another way is cleared by the check', progress['state'] == 'succeeded' and 'another way' in progress['summary'], repr(progress))
+	sync.p4 = fake_p4([(('changes',), (1, '', 'Perforce password (P4PASSWD) invalid or unset.'))], calls)
+	out = io.StringIO()
+	with contextlib.redirect_stdout(out):
+		code = sync.check()
+	check('a p4 failure is the error field and exit 4', code == 4 and 'P4PASSWD' in json.loads(out.getvalue())['error'], out.getvalue())
+
+
+def test_a_sync_writes_its_progress():
+	reset()
+	sync = load_tool('sync')
+	folder = tempfile.mkdtemp(dir=STATE)
+	sync.PROGRESS_PATH = os.path.join(folder, 'progress', 'sync.json')
+	sync.lane_ok = lambda owner, users_hold: (True, '')
+	preview = (0, '//stream/Source/Game/A.cpp#3 - updating C:\\p\\Source\\Game\\A.cpp\n//stream/Content/B.uasset#2 - updating C:\\p\\Content\\B.uasset\n', '')
+	state = {'synced': False}
+
+	def p4(*arguments, timeout=0):
+		if arguments[:4] == ('changes', '-s', 'submitted', '-m1'):
+			return 0, "Change 12 on 2000/01/01 by someone@ws 'x'\n", ''
+		if arguments[:2] == ('sync', '-n'):
+			return (0, '', 'File(s) up-to-date.') if state['synced'] else preview
+		if arguments[0] == '-x' and arguments[2] == 'sync':
+			state['synced'] = True
+		return 0, '', ''
+	sync.p4 = p4
+	with contextlib.redirect_stdout(io.StringIO()):
+		code = sync.sync(True, 'Tester', '', False)
+	with open(sync.PROGRESS_PATH) as f:
+		progress = json.load(f)
+	check('a code-only sync succeeds and leaves content for later', code == 0 and progress['state'] == 'succeeded' and progress['contentLeft'] == 1, repr(progress))
+	check('the progress file has what Agent Manager reads', all(key in progress for key in ('startedAt', 'endedAt', 'updatedAt', 'state', 'summary', 'pid',
+		'by', 'done', 'total', 'current', 'codeOnly', 'resolves')) and progress['by'] == 'Tester' and progress['done'] == progress['total'] == 1, repr(progress))
+	sync.lane_ok = lambda owner, users_hold: (False, 'DENIED: no grant')
+	with contextlib.redirect_stdout(io.StringIO()):
+		check('with no lane it syncs nothing', sync.sync(False, '', '', False) == sync.EXIT_NO_LANE)
+
+
 def test_hook_messages_teach_the_waiter_that_goes_by_exit_codes():
 	reset()
 	proc(201, 200, 'bash.exe')
@@ -3459,6 +3688,12 @@ def main():
 		test_the_master_agent_address_is_private()
 		test_an_inbox_wait_ends_when_the_lane_is_granted()
 		test_an_old_engine_path_is_refused()
+		test_engine_check_finds_the_engine_the_project_asks_for()
+		test_the_session_brief_warns_of_a_missing_engine()
+		test_engine_switch()
+		test_the_shadow_compares_both_answers()
+		test_the_sync_check_reports_what_is_behind()
+		test_a_sync_writes_its_progress()
 		test_hook_messages_teach_the_waiter_that_goes_by_exit_codes()
 		test_a_no_op_reorder_changes_nothing()
 		test_a_real_reorder_only_resets_the_moved_row()

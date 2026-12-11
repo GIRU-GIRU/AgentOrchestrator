@@ -1,6 +1,6 @@
 ---
 name: agent-manager
-description: "Agent Manager (`AgentManager/`), the WPF + Blazor canvas of every Claude Code, Codex and Neon (Antigravity CLI, `agy`) agent on this machine: card states and colours, raise, close, resume, Ctrl+Z, the chat monitor and its who-is-this popup, AI-bridge strips and traces, lanes and the build bar, the editor button, MASTER AGENT's start, watcher and dock, skins, stats, notes, the SFX recorder's internals and its export pipe, --screenshot checks. Load before changing anything under `AgentManager/`; \"why is this agent red / finished / paused\", \"card on the wrong window\", \"the canvas lags\", \"agent grid\", \"intercept agent messages\"."
+description: "Agent Manager (`AgentManager/`), the WPF + Blazor canvas of every Claude Code, Codex and Neon (Antigravity CLI, `agy`) agent on this machine: card states and colours, raise, close, resume, Ctrl+Z, the chat monitor and its who-is-this popup, AI-bridge strips and traces, lanes and the build and sync bar, the editor button, account switching and usage (B), MASTER AGENT's start, watcher and dock, skins, stats, notes, the SFX recorder's internals and its export pipe, --screenshot checks. Load before changing anything under `AgentManager/`; \"why is this agent red / finished / paused\", \"card on the wrong window\", \"the canvas lags\", \"agent grid\", \"intercept agent messages\"."
 ---
 
 # Agent Manager
@@ -22,17 +22,19 @@ The header's *skin* button switches the whole window's look live, with no restar
 | Turns and tools, both kinds | `Core/Transcripts/` (`SessionTracker`, `ActivityRules`, `Questions`, `BridgeRules`) |
 | Card state | `Core/StateClassifier.cs` |
 | Orchestrator feed and `orch.db` | `Core/Orchestration/` (`OrchestratorReader`; `StatusFeed.Parse`, `InboxParser` in `OrchestratorData.cs`; `LaneMetrics`; `OrchestratorBriefs`) |
-| Build bar, editor button | `LaneWatch`, `UbtLog`, `LaneProgressRules` in `Core/Orchestration/`, `LaneProgressPanel.razor`; `EditorLaunch` |
+| Build and sync bar, editor button, the sync question | `LaneWatch`, `UbtLog`, `LaneProgressRules`, `DepotSync`, `SyncHandOff` in `Core/Orchestration/`, `LaneProgressPanel.razor`, `SyncReminderBar.razor`, `SyncLaunchPrompt.razor`; `EditorLaunch` |
 | Chat monitor, name popup | `Core/Chat/` (`ChatLog`, `ChatView`, `SessionOrigins`), `ClaudeOrigins`, `CodexOrigins`, `ChatPanel.razor` |
 | Canvas | rules `Core/CanvasLayout.cs`, state `Core/State/CanvasState.cs`, selection `Core/CardSelection.cs`, view and drags `App/wwwroot/js/canvas.js` |
 | Bridge strip and traces | `BridgeRules`, `BridgeStrip.razor`, drawing `App/wwwroot/js/bridges.js` |
 | Master Agent | `Core/MasterAgent.cs`, `Core/CodexMasterWatch.cs`, role `App/MasterAgent/master-agent-prompt.md` |
 | Close, X, Ctrl+Z | `CardClose`, `GridUndo`, `AgentHub.CloseAgent` / `SettleClose` / `IsHidden` / `DeleteCategory` |
 | Send, rename, typing | `Delivery.Plan`, `AgentRename` + `Composer`, `Core/Windows/ConsoleInput.cs`, `PromptTyping` |
+| Accounts and usage (B) | `Core/Accounts/` (`ClaudeAccounts`, `CodexAccounts`, `AccountGuard`, `AccountRules`, `LimitRecovery`, `UsageBoard`, `UsageFetch`, `UsageLines`), `UsagePanel.razor`, the account menu in `Main.razor` |
 | Restore, stats, notes | `SessionRestore` + `RestorePanel.razor`; `Stats.cs` + `StatsPanel.razor`; `Core/Notes/NotesStore.cs` |
 | Skins | `Core/State/Skins.cs`, `wwwroot/css/skin-medieval-retro.css`, `fx.setSkin`; the icon: `App/SkinIcon.cs`, `Core/Windows/ShortcutIcons.cs`, `App/Icons/`, `tools/icon/make_skin_icon.py` |
 | SFX recorder | `SfxPanel.razor`, `wwwroot/js/sfx*.js`, `Core/Sfx/`, `SfxMcp/` |
 | Saved state | `Core/State/ManagerStore.cs` (`StoreData`, `AgentMark`, `ManagerSettings`) |
+| The C# port of `orch.py` (`orch.exe`) | `AgentManager.Orchestrator/` (library), `Orch/` (the AOT exe), `AgentManager.Orchestrator.Tests/`, `tools/orch-parity/`, `publish-orch.cmd` |
 | Log, `live.json`; Windows APIs | `Core/Diagnostics/` (`AppLog`, `HubJournal`); `Core/Windows/` |
 | Page | `App/Components/Main.razor` (keys `HandleKey`, card menu `MenuFor`), `AgentCard.razor`, `Ascii.cs`, `wwwroot/css/app.css`, `wwwroot/js/fx.js` |
 
@@ -53,14 +55,19 @@ Tests: `AgentManager.Tests`, a file per area; `StateTests.cs` also holds the cha
 | New agents, Send, Rename (F2), Restore after a restart | [references/send-rename-restore.md](references/send-rename-restore.md) | anything that types into an agent or starts one |
 | Header stats and their reset, notes, sounds | [references/stats-notes-sounds.md](references/stats-notes-sounds.md) | touching `Stats.cs`, `NotesStore`, `fx.sound` |
 | The SFX recorder (`s`): capture, takes and clips, the SFX agent, the effect chain, export, the `sfx` export service, the game hand-off | [references/sfx-recorder.md](references/sfx-recorder.md) | touching `SfxPanel.razor`, `sfx.js`, `Core/Sfx`, `SfxMcp`, the agent's skill |
+| Switching the Claude and OpenAI accounts, *Add account*, sign-in results, testing without a real login | [references/accounts.md](references/accounts.md) | touching `ClaudeAccounts`, `CodexAccounts` or a sign-in |
+| Limits each CLI records, fetched usage, `AccountGuard`'s rules, Codex after a move, agents stopped on the limit, the usage panel (B) | [references/usage.md](references/usage.md) | touching `AccountGuard`, `AccountRules`, `LimitRecovery`, `UsageBoard` |
+| The orchestrator's C# port: shape, the contracts it keeps, the test switches it adds, its tests and goldens, the parity harness, where it is not faithful | [references/orchestrator-port.md](references/orchestrator-port.md) | touching `AgentManager.Orchestrator`, `Orch`, `tools/orch-parity`, or changing `orch.py` |
 | `--screenshot`, scratch data, Neon cards from a scratch agy folder, fake agents, a real CLI with no window, measuring canvas work | [references/testing.md](references/testing.md) | testing anything |
 
 ## Read-only contract
 
 - Never write, lock or hold open a transcript, a registry file, a rollout or `orch.db`, not even to test whether one is in use: agents append while the manager reads. Open files with `JsonlTail.OpenShared`, SQLite with `Mode=ReadOnly`, and ask who holds a file through `FileHolders` (Restart Manager), never by trying an exclusive open.
-- It writes only its data folder (`AGENTMANAGER_DATA`, else `%LOCALAPPDATA%/AgentManager`), and, in the user's own copy only, the icon field of their Agent Manager shortcuts (the desktop one and the taskbar pin, those whose target is the running exe) when the skin changes (`ShortcutIcons.Point`; [references/canvas.md](references/canvas.md), *Skins*).
+- It writes only its data folder (`AGENTMANAGER_DATA`, else `%LOCALAPPDATA%/AgentManager`), plus exactly these: the login of the account the user clicks ([references/accounts.md](references/accounts.md)), what `AccountGuard` does when usage runs out, the renewal of a saved Claude login's expired token to fetch its usage (a usage fetch itself is a read; [references/usage.md](references/usage.md)), and, in the user's own copy only, the icon field of their Agent Manager shortcuts (the desktop one and the taskbar pin, those whose target is the running exe) when the skin changes (`ShortcutIcons.Point`; [references/canvas.md](references/canvas.md), *Skins*).
 - It acts on agents only for the user (raise, close, resume, new windows, Send, Rename, Restore), for MASTER AGENT (start, startup commands, a Codex or Neon master's watcher), for the SFX recorder (its own headless agent, kept off the grid; and, in the user's own copy only, on the user's typed words, a game agent started in the project with a brief), and through the `sfx` export pipe, which renders into `recordings/exports` and writes nothing else ([references/sfx-recorder.md](references/sfx-recorder.md)).
 - Its orchestrator commands are Send's inbox fallback (`orch.cmd --as user msg` to a Claude with no console) and the header's editor button (`EditorLaunch`: an `Editor` grant in the user's name, `editor_rebuild.py --relaunch-only`, then `finish`; [references/sources.md](references/sources.md)). It has no hold button and runs no other orchestrator command.
+- **p4 only through `.claude/scripts/tools/sync.py`, and never a sync.** The read-only `--check` runs when the user clicks the editor button and, in the user's own copy only, when an editor appears that the manager did not open and once a minute while a failed sync's red bar shows (it goes when nothing is behind). Every Sync button (the reminder's SYNC, the editor prompt's SYNC + LAUNCH) types `[Agent Manager, the user pressed SYNC] sync with p4` (or `... SYNC + LAUNCH] sync with p4, then launch the editor`) into MASTER AGENT's window, only into an empty box (`PromptTyping.TypeIfEmpty`), or his inbox with no console (`SyncHandOff`, `AgentHub.AskMasterAgentToSync`); with no live master the bar or prompt says so in its one line and nothing syncs. A project with no `sync.py` (no Perforce) never shows the bar or the question: `DepotSync.Check` reads it as nothing behind.
+- **Saved logins are DPAPI-protected and stay where they are** (`*.account` under the data folder's `accounts/`): never print one or copy it anywhere else, and never test with a copy of a real login, because a token used from a second place can invalidate the live copy. Test with fake tokens in scratch folders ([references/accounts.md](references/accounts.md)).
 - All console attaching goes through `ConsoleInput.Attached` (its `GATE`): a process has one console at a time, so two threads would detach each other.
 - `Launcher.ForgetAgentSession` drops the `CLAUDE*` / `CODEX*` variables a parent agent set, or a Claude the manager resumes thinks it is a child and stops saving its transcript. Start the user's copy from Explorer or a shortcut, not an agent shell.
 - **Log events, not ticks:** `AppLog` writes one line per event (a state change, a message, a lane change, a user action and its result, an error once), found by `HubJournal` diffing snapshots. What an agent debugging the app would need belongs in the log or `live.json`. `AppLog` stays silent until `Configure`, so tests never write the real log. The log is shared by every running copy: each write seeks to the end first, and a `--screenshot` run tags its lines.
@@ -169,4 +176,6 @@ Recipes for each: [references/testing.md](references/testing.md).
 | A bridge row that never clears, or bridges that make no sense | `BridgeRules.IsLive`, the peer mapping, a mailbox taken for a bridge | [bridges.md](references/bridges.md) |
 | A message missing from the chat, or one row per receiver | the receiver's enqueue line not read, records not merged by text and sender | [sources.md](references/sources.md), [chat.md](references/chat.md) |
 | A probe renumbered the user's cards | it read the real `state.json` mid-write | [testing.md](references/testing.md) |
+| "I'm out but it's half used", an account stuck out | refusal versus figures by stored time, `IsRefusalOvertaken`, credits refusals | [usage.md](references/usage.md) |
+| "Invalid code" in *Add account*, a sign-in that seems lost | `claude auth login`'s silent prompt; look at the log and `accounts/` first | [accounts.md](references/accounts.md) |
 | An agent's export "did nothing" | the manager is not running, or the agent opened a second one | [sfx-recorder.md](references/sfx-recorder.md) |

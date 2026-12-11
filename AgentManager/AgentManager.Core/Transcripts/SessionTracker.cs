@@ -204,6 +204,31 @@ public sealed class SessionTracker
     /// <summary>When the user last answered a question the agent blocked on: its call returned. A typed prompt is <see cref="Prompt"/>.</summary>
     public DateTimeOffset? AnsweredAt { get; private set; }
 
+    /// <summary>The newest figures this transcript gave for its account's usage limit.</summary>
+    public UsageReading? LatestUsage { get; private set; }
+
+    public UsageReading? LatestRefusal { get; private set; }
+
+    /// <summary>Its turn was refused for the usage limit, and nothing has run since.</summary>
+    public DateTimeOffset? LimitStopAt { get; private set; }
+
+    public void SawUsage(UsageReading reading)
+    {
+        if (reading.IsRefused)
+        {
+            LatestRefusal = reading;
+        }
+        else
+        {
+            LatestUsage = reading;
+        }
+    }
+
+    public void StoppedOnLimit(DateTimeOffset at)
+    {
+        LimitStopAt = at;
+    }
+
     public long Input { get; private set; }
 
     public long Output { get; private set; }
@@ -232,6 +257,7 @@ public sealed class SessionTracker
         TurnStartedAt = at;
         TurnOpen = true;
         TurnEndedAt = null;
+        LimitStopAt = null;
         QuestionText = null;
         QuestionAt = null;
         cursor = at;
@@ -411,6 +437,7 @@ public sealed class SessionTracker
         }
 
         TurnOpen = true;
+        LimitStopAt = null;
     }
 
     /// <summary>Nothing has run since the transcript's last end of turn, so the agent is at its prompt whatever a process-wide status says.</summary>

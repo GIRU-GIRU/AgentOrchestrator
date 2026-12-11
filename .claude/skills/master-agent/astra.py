@@ -3,7 +3,7 @@
     python .claude/skills/master-agent/astra.py <channel>            open it and wait until it has joined
     python .claude/skills/master-agent/astra.py --waiting            list the channels nobody has joined
     python .claude/skills/master-agent/astra.py --again <channel>    a new window for a channel whose Astra has gone (a restart)
-    python .claude/skills/master-agent/astra.py --resume <channel> <thread>  a window on that Astra's own thread, with its history, when its window has gone
+    python .claude/skills/master-agent/astra.py --resume <channel> <thread>  a window on that Astra's own thread, for Agent Manager after the usage limit moved the account
     python .claude/skills/master-agent/astra.py --model <channel> <slug>  every window opened for it runs that Codex model (set before the brief goes up)
     python .claude/skills/master-agent/astra.py --type <pid> <text>  wake an idle Astra window with a prompt
     python .claude/skills/master-agent/astra.py --keep <channel>     hold its Astra open: watch.py never closes it
@@ -57,6 +57,7 @@ DAEMON_MARK = 'app-server'
 CLOSED_TASK_STATES = ('done', 'cancelled', 'expired')
 MODEL_SUFFIX = '.model'
 MODEL_SLUG = re.compile(r'[a-z0-9][a-z0-9_.-]*')
+CARRY_ON = 'The account has changed, so the usage limit no longer applies: carry on where you stopped.'
 TASK_COLUMNS = 'id, owner, title, state, blocked_on, why, next_step, handoff'
 PARTNER_WORD = 'astra'
 MIN_WORK_WORD_LETTERS = 4
@@ -161,7 +162,7 @@ def resume_on_thread(channel, thread):
 		return 0
 	if not can_resume(thread):
 		return hand_over(channel, again=True)
-	resume_window(channel, thread)
+	start_in_terminal(channel, 'resume %s "%s %s"' % (thread, join_prompt(channel), CARRY_ON))
 	print('RESUMED Astra for %s on thread %s' % (channel, thread))
 	return 0
 

@@ -14,8 +14,8 @@ existed, it costs one editor restart.
 
 The project is the single *.uproject in the project root (the folder that holds .claude/),
 or the file ORCH_UPROJECT names. Unreal's remote_execution.py is found through
-UE_PYTHON_PLUGIN_DIR, UE_ROOT, the engine the project's EngineAssociation names, or any
-engine the registry lists as installed.
+UE_PYTHON_PLUGIN_DIR, then engine_check.py (UE_ROOT, or the engine the project's
+EngineAssociation names), then any engine the Launcher lists as installed.
 
 `--set k=v` pairs arrive in the target script as a module-level `ARGS` dict. Read them
 with `ARGS = globals().get("ARGS", {})` so the script still runs when pasted into the
@@ -50,8 +50,6 @@ READ_ONLY_MARKER = "ORCH: read-only"
 READ_ONLY_HEADER_BYTES = 2000
 EDITOR_TARGET_MARKER = "ORCH_EDITOR_TARGET="
 PLUGIN_PYTHON = os.path.join("Engine", "Plugins", "Experimental", "PythonScriptPlugin", "Content", "Python")
-INSTALLS_KEY = r"SOFTWARE\EpicGames\Unreal Engine"
-BUILDS_KEY = r"Software\Epic Games\Unreal Engine\Builds"
 
 
 def find_uproject():
@@ -63,45 +61,15 @@ def find_uproject():
     return os.path.abspath(found[0]) if len(found) == 1 else ""
 
 
-def engine_association(uproject):
+def engine_roots():
+    """The engine the project asks for (engine_check.py: UE_ROOT first), then every engine the Launcher lists."""
     try:
-        with open(uproject, encoding="utf-8-sig") as f:
-            association = json.load(f).get("EngineAssociation") or ""
-    except (OSError, ValueError, AttributeError):
-        return ""
-    return association if isinstance(association, str) else ""
-
-
-def registry_engine_roots(association):
-    """The engine `association` names (a launcher version or a registered source build) first, then every launcher install."""
-    try:
-        import winreg
+        sys.path.insert(0, HERE)
+        import engine_check
     except ImportError:
-        return []
-    lookups = []
-    if association:
-        lookups.append((winreg.HKEY_CURRENT_USER, BUILDS_KEY, association))
-        lookups.append((winreg.HKEY_LOCAL_MACHINE, INSTALLS_KEY + "\\" + association, "InstalledDirectory"))
-    try:
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, INSTALLS_KEY) as installs:
-            index = 0
-            while True:
-                try:
-                    version = winreg.EnumKey(installs, index)
-                except OSError:
-                    break
-                lookups.append((winreg.HKEY_LOCAL_MACHINE, INSTALLS_KEY + "\\" + version, "InstalledDirectory"))
-                index += 1
-    except OSError:
-        pass
-    roots = []
-    for hive, key, value in lookups:
-        try:
-            with winreg.OpenKey(hive, key) as handle:
-                roots.append(winreg.QueryValueEx(handle, value)[0])
-        except OSError:
-            continue
-    return roots
+        return [os.environ.get("UE_ROOT") or ""]
+    uproject = find_uproject()
+    return [engine_check.engine_root(uproject or None) or ""] + engine_check.installed_roots()
 
 
 def find_engine_python():
@@ -110,12 +78,7 @@ def find_engine_python():
     if override and os.path.isfile(os.path.join(override, "remote_execution.py")):
         return override
 
-    association = engine_association(find_uproject())
-    roots = [os.environ.get("UE_ROOT") or ""] + registry_engine_roots(association)
-    if association and os.environ.get("ProgramFiles"):
-        roots.append(os.path.join(os.environ["ProgramFiles"], "Epic Games", "UE_" + association))
-
-    for root in roots:
+    for root in engine_roots():
         cand = os.path.join(root, PLUGIN_PYTHON)
         if root and os.path.isfile(os.path.join(cand, "remote_execution.py")):
             return cand

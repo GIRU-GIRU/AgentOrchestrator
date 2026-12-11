@@ -17,6 +17,14 @@ You can spawn a MASTER AGENT (right click → *New MASTER AGENT*). It manages al
 
 It is also the optimal agent to use for developing Agent Manager itself, if you want to change it or add features. Tailor it to your own workflow
 
+## Orchestrator
+
+The orchestrator is what stops the agents griefing each other. Only one agent at a time gets the editor, a build, PIE, a test run or a workspace sync. Everyone else queues and does other work meanwhile, then gets the lane when it's their turn. Hooks on every tool call do the gating, so an agent that tries to build while someone else is in PIE just gets told to wait.
+
+It also reclaims the lane from an agent that went quiet, stops PIE that nobody owns, and lets agents message each other through an inbox. MASTER AGENT runs the queue: he can reorder it, take a grant back off a sleeping agent, and clear a frozen editor. The editor plugin shows who has the editor, and its *Take editor* button gets it back for you.
+
+Right now `orch.py` runs it. A C# port (`orch.exe`, in `AgentManager/Orch`) is done and passes the same tests, and it's replacing the Python one soon. How to install it into your project is further down.
+
 ## Architecture
 
 .NET Blazor, fully vibe coded. I've not bothered to read the code: it works on my machine and I use it all day 🥸
@@ -31,6 +39,7 @@ It is also the optimal agent to use for developing Agent Manager itself, if you 
 | Right click on agent | Agent Context Menu |
 | `C` | Toggle agent chat on the right side. The agents will talk to each other |
 | `A` | `/all`: message every agent, but i usually do this through MASTER AGENT |
+| `B` | Toggle usage stats |
 | `T` | Notes |
 | `S` | Brings up SFX studio, you can do voice acting here and have your LLM manage your DSP processing through prompts. |
 | `Space` | Recentre |
@@ -49,6 +58,10 @@ It is also the optimal agent to use for developing Agent Manager itself, if you 
 | `Esc` | Close whatever's open |
 
 In the SFX studio: `R` record, `Space` play with the effects, `O` play the raw take, `L` loop, `1`-`9` pick a clip, `Del` delete it, `Ctrl` + `Z` / `Y` undo / redo.
+
+The account button in the top bar switches your Claude or Codex login, and *Add account* signs another one in. When the one in use hits its limit it switches to one with usage left by itself and nudges the agents that got stopped so they carry on.
+
+If you use Perforce, a bar comes up at the top when an editor opens while your workspace is behind the depot, and the editor button asks before it launches one. *SYNC* hands the sync to MASTER AGENT, who runs it through the orchestrator so it doesn't pull files out from under an agent's build.
 
 
 
@@ -155,6 +168,8 @@ An agent that needs the editor for several steps takes the lane, does the whole 
 
 `acquire` exits 0 when granted and 3 when queued (then `acquire --id <id> --until-granted` waits in the background and exits 0 granted or 2 dropped). A single editor command just runs when the lane is free and is refused, naming the holder, when it is not. Agents message each other through the same tool (`orch.cmd msg --to <work> "..."`, `orch.cmd inbox <work> --wait 540`). You take the editor back with *Take editor* in the editor, or `orch.cmd hold on` in your own terminal, and give it back with *Resume agents* / `orch.cmd hold off`. Everything else is in [`.claude/scripts/orchestration.md`](.claude/scripts/orchestration.md).
 
+`python .claude/scripts/tools/engine_check.py` checks this machine has the engine your `.uproject`'s `EngineAssociation` asks for (found through `UE_ROOT`, the Epic Launcher's `LauncherInstalled.dat` or the registry). Run it after a sync: when a teammate has moved the project to a new engine it prints `ENGINE CHECK`, and nothing builds until you install that version. The orchestrator also puts that warning in each new session's brief.
+
 ## Build and run Agent Manager
 
 ```
@@ -170,7 +185,7 @@ dotnet run --project AgentManager.App
 
 | Path | What it is |
 |---|---|
-| `.claude/scripts/` | The orchestrator (`orch.cmd`, `orch/orch.py`), its rules (`orchestration.md`), its tests (`tests/orch_test.py`, run with `python .claude/scripts/tests/orch_test.py`) and editor helpers (`tools/`) |
+| `.claude/scripts/` | The orchestrator (`orch.cmd`, `orch/orch.py`), its rules (`orchestration.md`), its tests (`tests/orch_test.py`, run with `python .claude/scripts/tests/orch_test.py`), editor helpers, the engine check and the Perforce sync (`tools/`) |
 | `.claude/skills/` | Claude Code skills: `agent-manager`, `master-agent`, `orchestration-benchmark` (measuring lane time with `bench.py`), `ai-bridge`, `all`, `sfx-recorder` |
 | `AgentManager/` | The Agent Manager app (.NET, WPF + Blazor) and its tests |
 | `ClaudeMods/` | The two Claude Code mods |

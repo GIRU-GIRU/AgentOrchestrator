@@ -217,6 +217,7 @@ public sealed partial class ClaudeSource
                 QuestionAt = tracker.QuestionAt,
                 PendingQuestion = isWaiting || tracker.PendingQuestion,
                 AnsweredAt = tracker.AnsweredAt,
+                LimitStopAt = tracker.LimitStopAt,
                 Subagents = session.Subagents.Values
                     .Select(s => s.Info with { IsRunning = s.Info.IsRunning && live is not null && s.Info.LastActivity > now - STALE_SUBAGENT })
                     .OrderByDescending(s => s.LastActivity)
@@ -225,6 +226,22 @@ public sealed partial class ClaudeSource
                 ResumeCommand = "claude --resume " + session.SessionId,
             };
         }
+    }
+
+    /// <summary>Across every session, subagents' too: they run on the same account.</summary>
+    public UsageFeed NewestUsage()
+    {
+        var feed = default(UsageFeed);
+        foreach (var session in sessions.Values)
+        {
+            feed = feed.With(session.Tracker.LatestUsage, session.Tracker.LatestRefusal);
+            foreach (var subagent in session.Subagents.Values)
+            {
+                feed = feed.With(subagent.Tracker.LatestUsage, subagent.Tracker.LatestRefusal);
+            }
+        }
+
+        return feed;
     }
 
     public void CollectNames(IDictionary<string, string> names)

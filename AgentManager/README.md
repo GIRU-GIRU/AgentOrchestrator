@@ -46,11 +46,13 @@ MASTER AGENT's card adds an electric border and a chip to his state. A card is t
 - **Ctrl+Z** undoes your last canvas edit (a move, a box change, a pin, a hidden card, a closed agent comes back as a closed card), Ctrl+Y redoes it. It never starts or closes an agent.
 - **Restore.** The first time it opens after a restart or sign-out, it offers the agent windows of the last Windows session, each resumed in its own terminal.
 - **MASTER AGENT** is started by the manager in the orchestrator's project. Closing his window removes him, across restarts of the manager, until *New MASTER AGENT*; a PC restart resumes him. There is one at a time. Pinned, he is docked top left, clear of pan and zoom. His job is the `master-agent` skill.
-- **Builds and the editor.** A bar under the header shows any running build's progress, and BUILD FAILED with the first error. The editor button opens the project's editor through the orchestrator, or says who has the lane.
+- **Builds, syncs and the editor.** A bar under the header shows any running build or p4 sync, and BUILD FAILED or SYNC FAILED with one short line. The editor button opens the project's editor through the orchestrator, or says who has the lane. On a Perforce project (one with `.claude/scripts/tools/sync.py`) it first asks p4 how far behind you are, and offers SYNC + LAUNCH or JUST LAUNCH; an editor an agent opens while you're behind brings up a ⇣ BEHIND bar with a SYNC button. Every Sync button hands the sync to MASTER AGENT, the manager never syncs itself.
 - **Skins.** The *skin* button changes the look. Medieval Retro is the default, Standard is the old plain look. Card colours stay the same in both. In Medieval Retro the window, taskbar and shortcut icon is the horned helmet.
+- **Accounts.** The account button in the top bar switches the Claude or OpenAI login, or adds one (*Add account* opens a sign-in). A Claude switch moves every agent; an OpenAI one restarts Codex's daemon so new windows get it. When the account in use runs out and another saved one has room, it switches by itself and prompts the agents the limit stopped (off at the bottom of the same menu). Saved logins are DPAPI-protected files in `accounts/` in the data folder, only this Windows user can open them.
+- **Usage (b).** Every saved account's 5-hour and weekly limits: what's left, when it resets, and whether it's at its limit, with a total per provider. The manager fetches the figures with each account's own token.
 - **Stats** count from the last reset (the `stats` button keeps past stretches). **Notes (t)** are `.md` files with snapshots and a trash. **Sounds** (♪) play when an agent starts waiting on you or finishes.
 
-Keys: arrows select, Enter raises, `z` details, `m` mark read, `F2` rename, `r` resume a closed one, `p` pin, Del hide or close (with cards selected, close them), Shift+drag or Shift+click select several, Ctrl+Z undo a canvas edit, Ctrl+Y or Ctrl+Shift+Z redo it, `a` send to agents, `c` chat, `t` notes, `s` SFX recorder, `/` filter, Space fit, Esc close panels.
+Keys: arrows select, Enter raises, `z` details, `m` mark read, `F2` rename, `r` resume a closed one, `p` pin, Del hide or close (with cards selected, close them), Shift+drag or Shift+click select several, Ctrl+Z undo a canvas edit, Ctrl+Y or Ctrl+Shift+Z redo it, `a` send to agents, `b` usage, `c` chat, `t` notes, `s` SFX recorder, `/` filter, Space fit, Esc close panels.
 
 ## SFX recorder
 
@@ -79,11 +81,15 @@ Republish it only when no agent is using it, a running agent keeps the exe open.
 | `~/.gemini/antigravity-cli/` (`ANTIGRAVITY_APP_DATA_DIR` moves it): `brain/<id>/.system_generated/logs/transcript.jsonl`, `history.jsonl`, `annotations/<id>.pbtxt`, `conversations/<id>.db`, `presence/` | Neon conversations: prompts, steps, tools, tokens, questions and approvals, subagent messages; the folder each started in; a `/rename` name; which `agy` window shows one |
 | Codex processes and consoles | which window shows which thread (inferred: Codex's daemon holds every thread) |
 | `<project>/Saved/Orchestration/orch-status.json`, `orch.db` (read-only) | lane, queue, hold, tasks, bridge channels, inbox, grant history |
+| `<project>/Saved/Orchestration/progress/sync.json` (read-only), written by `.claude/scripts/tools/sync.py` | a p4 sync's progress and how it ended |
+| `~/.claude.json` `cachedUsageUtilization`, `rate_limits` in rollouts, limit lines in transcripts, and the usage each account's token fetches | each account's used percent, reset, and whether it is out |
+| `~/.claude/.credentials.json`, `~/.claude.json` `oauthAccount`, `~/.codex/auth.json` (written only on a switch) | the logins the account menu switches |
 | the microphone you pick (only while the SFX recorder is open) | the recorder's takes |
 | `recordings/` in the data folder (written) | the recorder's takes (with a trash), characters and folders, exports, briefs and the conversation with its agent |
-| `state.json` (written) | read marks, hidden cards, pins, numbers, canvas, settings, the Master Agent, the restore list, stats |
+| `state.json` (written) | read marks, hidden cards, pins, numbers, canvas, settings, the Master Agent, the restore list, stats, what's known about each account's usage |
+| `accounts/` in the data folder (written) | saved logins, DPAPI-protected |
 
-`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move the Claude and Codex folders, as for the CLIs. An orchestrator is found from any agent's folder (`Saved/Orchestration` up its parents), `ORCH_STATE`, or `OrchestratorDirs` in `state.json`. `AGENTMANAGER_DATA` moves the data folder from `%LOCALAPPDATA%/AgentManager`. A `--screenshot` run never starts a Master Agent, nor does a run on another data folder unless `AGENTMANAGER_MASTER_AGENT=1`.
+`CLAUDE_CONFIG_DIR` and `CODEX_HOME` move the Claude and Codex folders, as for the CLIs. An orchestrator is found from any agent's folder (`Saved/Orchestration` up its parents), `ORCH_STATE`, or `OrchestratorDirs` in `state.json`. `AGENTMANAGER_DATA` moves the data folder from `%LOCALAPPDATA%/AgentManager`. A `--screenshot` run never starts a Master Agent, nor does a run on another data folder unless `AGENTMANAGER_MASTER_AGENT=1`. Neither switches a login (unless `AGENTMANAGER_AUTOSWITCH=1`) or asks p4 about an editor it didn't open (unless `AGENTMANAGER_DEPOT_CHECK=1`).
 
 ## Logs and live state
 

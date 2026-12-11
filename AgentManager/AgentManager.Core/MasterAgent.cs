@@ -38,9 +38,6 @@ public static class MasterAgent
     /// <summary>The name Claude starts under. No space: it passes through Windows Terminal and cmd on the way to -n, and other sessions address him by it.</summary>
     public const string SESSION_NAME = "MASTER_AGENT";
 
-    /// <summary>The title a session started under an earlier name still carries; starting a second beside it would break the one rule he has.</summary>
-    private const string OLD_SESSION_TITLE = "Master Agent";
-
     /// <summary>
     /// How a Codex or Neon Master Agent's first prompt starts. Neither CLI takes a session id, and neither opens a thread or conversation
     /// until its first prompt, so the manager starts him with this on the command line and knows his session by it.
@@ -79,7 +76,7 @@ public static class MasterAgent
     /// <summary>A session under any of these is adopted as him (<see cref="RunningSession"/>), so a rename must not hand one of them to another agent.</summary>
     public static bool IsReservedName(string name)
     {
-        return new[] { NAME, SESSION_NAME, OLD_SESSION_TITLE }.Contains(name, StringComparer.OrdinalIgnoreCase);
+        return new[] { NAME, SESSION_NAME }.Contains(name, StringComparer.OrdinalIgnoreCase);
     }
 
     public static string KeyPrefix(AgentKind kind)
@@ -117,7 +114,7 @@ public static class MasterAgent
         var live = agents.Where(a => a.Kind == state.Kind && a.IsAlive).ToList();
         var own = state.SessionId is null ? null : live.FirstOrDefault(a => a.SessionId == state.SessionId);
         var started = state is { Kind: AgentKind.Codex or AgentKind.Antigravity, StartingAt: { } at } ? live.FirstOrDefault(a => IsMarkedStart(a, at)) : null;
-        var named = live.FirstOrDefault(a => a.Name is NAME or SESSION_NAME or OLD_SESSION_TITLE);
+        var named = live.FirstOrDefault(a => a.Name is NAME or SESSION_NAME);
         return (own ?? started ?? named)?.SessionId;
     }
 

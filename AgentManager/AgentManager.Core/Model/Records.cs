@@ -161,7 +161,9 @@ public sealed record HubSnapshot(
     IReadOnlyList<OrchestratorView> Orchestrators,
     string? Error,
     StatsPeriod? Stats = null,
-    IReadOnlyList<Orchestration.LaneProgress>? Progress = null)
+    Accounts.AccountsStatus? Accounts = null,
+    IReadOnlyList<Orchestration.LaneProgress>? Progress = null,
+    Orchestration.SyncReminder? SyncReminder = null)
 {
     public static readonly HubSnapshot Loading = new(DateTimeOffset.Now, true, [], [], [], null);
 }
