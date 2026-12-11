@@ -34,10 +34,22 @@ It is also the optimal agent to use for developing Agent Manager itself, if you 
 | `T` | Notes |
 | `S` | Brings up SFX studio, you can do voice acting here and have your LLM manage your DSP processing through prompts. |
 | `Space` | Recentre |
-| `Ctrl` + `Z` | Undo what you last did on the canvas |
+| `/` | Search agents |
+| Left click / `Enter` | Bring up the agent's window |
+| Arrows | Select an agent |
+| `Z` | Details of the selected agent |
+| `M` | Mark it read / unread |
+| `F2` | Rename it |
+| `R` | Resume a closed agent |
+| `P` | Pin it |
+| `Del` | Hide it, or close all the picked ones |
+| `Shift` + drag / `Shift` + click | Pick several agents |
+| `Ctrl` + `Z` / `Ctrl` + `Y` | Undo / redo what you last did on the canvas |
 | `Ctrl` + left click | Close an agent showing the big ✕ (its process is no longer detected) |
+| `Esc` | Close whatever's open |
 
-There are other bindings; the app lists them.
+In the SFX studio: `R` record, `Space` play with the effects, `O` play the raw take, `L` loop, `1`-`9` pick a clip, `Del` delete it, `Ctrl` + `Z` / `Y` undo / redo.
+
 
 
 ## Skins
