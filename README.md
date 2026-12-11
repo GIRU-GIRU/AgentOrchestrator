@@ -23,7 +23,6 @@ The orchestrator is what stops the agents griefing each other. Only one agent at
 
 It also reclaims the lane from an agent that went quiet, stops PIE that nobody owns, and lets agents message each other through an inbox. MASTER AGENT runs the queue: he can reorder it, take a grant back off a sleeping agent, and clear a frozen editor. The editor plugin shows who has the editor, and its *Take editor* button gets it back for you.
 
-It's C# now: `orch.exe`, built from `AgentManager/Orch`. How to install it into your project is further down.
 
 ## Architecture
 
