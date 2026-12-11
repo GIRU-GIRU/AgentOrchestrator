@@ -25,11 +25,10 @@ It is also the optimal agent to use for developing Agent Manager itself, if you 
 
 | Input | Does |
 |---|---|
-| Right click → New Master Agent (max one, he pins to top-right) |
-| Right click → New agent |
+| Right click → *New MASTER AGENT* | New Master Agent (max one, he pins to top-right) |
+| Right click → *New Claude* / *New Codex* / *New Neon* | New agent |
 | Right click → *New category* | Group agents in a box, keeps record of some stats |
-| Right click on agent → Agent Context Menu
-
+| Right click on agent | Agent Context Menu |
 | `C` | Toggle agent chat on the right side. The agents will talk to each other |
 | `A` | `/all`: message every agent, but i usually do this through MASTER AGENT |
 | `T` | Notes |
