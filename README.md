@@ -21,8 +21,18 @@ It is also the optimal agent to use for developing Agent Manager itself, if you 
 
 The orchestrator is what stops the agents griefing each other. Only one agent at a time gets the editor, a build, PIE, a test run or a workspace sync. Everyone else queues and does other work meanwhile, then gets the lane when it's their turn. Hooks on every tool call do the gating, so an agent that tries to build while someone else is in PIE just gets told to wait.
 
-It also reclaims the lane from an agent that went quiet, stops PIE that nobody owns, and lets agents message each other through an inbox. MASTER AGENT runs the queue: he can reorder it, take a grant back off a sleeping agent, and clear a frozen editor. The editor plugin shows who has the editor, and its *Take editor* button gets it back for you.
+It also reclaims the lane from an agent that went quiet, stops PIE that nobody owns, and lets agents message each other through an inbox. MASTER AGENT runs the queue: he can reorder it, take a grant back off a sleeping agent, and clear a frozen editor.
 
+
+## Unreal Editor plugin (optional)
+
+The plugin adds a status indicator to the Level Editor toolbar. It tells you at a glance whether the editor is free, even while agents are working. Click the indicator, or open **Window → Tools → Agent Orchestrator**, to see who holds the editor, which editor windows are running Play In Editor (PIE), and who is waiting. The agent list also shows which sessions are working or need your input.
+
+![Unreal Editor toolbar showing “Editor free” above the Agent Orchestrator panel, with the Take editor button, editor queue, and agent list.](docs/images/unreal-editor-plugin.png)
+
+Click **Take editor** when you want to work in the editor yourself. Agents pause at their next editor, build, PIE, test, or workspace sync operation. If you also want to end the current agent’s play session, select **Stop the agent’s PIE when I take the editor**. Click **Resume agents** in the toolbar when you’re finished.
+
+The orchestrator can manage the queue without the plugin. To add the toolbar and panel, follow step 2 of [Install the orchestrator into a UE project](#install-the-orchestrator-into-a-ue-project).
 
 ## Architecture
 
@@ -108,7 +118,7 @@ Your project root is the folder that holds `<YourProject>.uproject`. The orchest
 
 1. **Copy the scripts and skills.** Copy this repository's `.claude/scripts/` and `.claude/skills/` into `<YourProject>/.claude/`.
    Then build the orchestrator into it: `AgentManager\publish-orch.cmd --install <YourProject>`. Run it again whenever you update the orchestrator; the exe is built on your machine and never committed.
-2. **Copy the plugin.** Copy `AgentOrchestratorPlugin/` to `<YourProject>/Plugins/AgentOrchestrator/` and enable it in `<YourProject>.uproject` (it is off by default):
+2. **Optional: install the Unreal Editor plugin.** Copy `AgentOrchestratorPlugin/` to `<YourProject>/Plugins/AgentOrchestrator/` and enable it in `<YourProject>.uproject` (it is off by default):
    ```json
    "Plugins": [
        { "Name": "AgentOrchestrator", "Enabled": true }
