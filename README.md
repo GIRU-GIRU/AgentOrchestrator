@@ -39,15 +39,18 @@ It is also the optimal agent to use for developing Agent Manager itself, if you 
 
 There are other bindings; the app lists them.
 
+
 ## Skins
 
 The *skin* button in the header changes the look. Medieval Retro is the default now, Standard is the old plain look.
 
 In Medieval Retro the window and taskbar icon turn into the horned helmet too.
 
-## SFX recorder
 
-`S` opens a recorder for making sound effects with your own voice. Record some takes, tell its agent how they should sound ("raspy", "ghostly", "more demonic") and it tweaks the effects. Then export the WAVs, or tell it to put them in your project and it starts an agent there to do it. Your other agents can export takes too through the `sfx` MCP server, setup is in `AgentManager/README.md`.
+## Voice Acting Studio
+
+`S` opens a recorder for making sound effects with your own voice. Record some takes, tell its agent how they should sound ("raspy", "ghostly", "more demonic") and it tweaks the effects. Then export the WAVs, or (preferred method) tell the agent within the studio how to export it for a hands-off experience. You can just use any agent to do this as well - they can export takes too through the `sfx` MCP server, setup is in `AgentManager/README.md`.
+
 
 ## Claude Code mods
 
