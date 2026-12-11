@@ -1,6 +1,6 @@
 # Agent Orchestrator
 
-Contains an optional UE plugin for agents to use the engine without griefing each other, and the Agent Manager
+Contains an Agent Manager program, written in .NET 10 Blazor, and an optional UE plugin for agents to use the UE Editor without griefing each other - clobbering binary assets and builds etc.
 
 
 ## Agent Manager
