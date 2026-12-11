@@ -42,6 +42,7 @@ def editor_log_path():
 
 
 EDITOR_LOG = editor_log_path()
+CLOSE_REFUSALS = os.path.join(ROOT, 'Saved', 'Orchestration', 'close-refusals.jsonl')
 LIVE = os.path.expandvars(os.path.join('%LOCALAPPDATA%', 'AgentManager', 'live.json'))
 MANAGER_STATE = os.path.expandvars(os.path.join('%LOCALAPPDATA%', 'AgentManager', 'state.json'))
 
@@ -57,12 +58,15 @@ LONG_HOLD_BLOCKING_SECONDS = 600
 LONG_HOLD_BLOCKING_WAITERS = 2
 HANDOVER_AFTER_SECONDS = 60
 IMPROVE_EVERY_SECONDS = 14400
-REORDER_MINUTES = 15
+REORDER_MINUTES = 8
 LIVE_STALE_SECONDS = 30
 MASTER_AGENT_NAME = 'MASTER AGENT'
 MASTER_INBOX = 'master-agent'
 ASTRA_IDLE_CLOSE_SECONDS = 600
 ASTRA_CLOSABLE_STATE = 'Finished'
+# A card whose turn has ended and does not wait on the user: Finished, or Paused (Agent Manager's StateClassifier), which is what an
+# Astra with a partner's post unread reads. Waking and stall reports go by these; closing still needs Finished.
+ASTRA_TURN_OVER_STATES = ('Finished', 'Paused')
 ASTRA_QUIT = '/quit'
 ASTRA_CLOSE_RETRY_SECONDS = 60
 ASTRA_CLOSE_TRIES = 2
@@ -75,8 +79,17 @@ ASTRA_WAKE_RETRY_SECONDS = 300
 BRIDGE_STALL_SECONDS = 600
 FROZEN_EDITOR_SECONDS = 300
 USER_AT_KEYBOARD_SECONDS = 300
+# A job the user gates on "when all the agents are done" has no lane event to wake for.
+ALL_IDLE_SECONDS = 600
+BUSY_STATES = ('Working', 'UsingEditor', 'LaneBlocked')
+# The tools agents drive outside the editor. One left holding tens of GB for hours starves the whole PC.
+AGENT_TOOL_EXES = ('blender.exe', 'maya.exe', 'mayapy.exe')
+AGENT_TOOL_LIMIT_GB = 8
+LOW_FREE_MEMORY_GB = 4
+MEMORY_CHECK_SECONDS = 30
 CRASHES = os.path.join(ROOT, 'Saved', 'Crashes')
 CRASH_CONTEXT = 'CrashContext.runtime-xml'
+CRASH_REPORT_SETTLE_SECONDS = 15
 EDITOR_EXE = 'unrealeditor.exe'
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
@@ -150,16 +163,18 @@ def new_crash_reports(memory):
 		return []
 	lines = []
 	newest = seen
+	# Unreal can rewrite the same report with its symbolized stack a few seconds after the exception.
+	settled_before = time.time() - CRASH_REPORT_SETTLE_SECONDS
 	for path in glob.glob(os.path.join(CRASHES, '*', CRASH_CONTEXT)):
-		stamp = os.path.getmtime(path)
-		if stamp <= seen:
-			continue
-		newest = max(newest, stamp)
 		try:
+			stamp = os.path.getmtime(path)
+			if not seen < stamp <= settled_before:
+				continue
 			with open(path, encoding='utf-8', errors='replace') as report:
 				text = report.read()
 		except OSError:
 			continue
+		newest = max(newest, stamp)
 		crash_type = re.search(r'<CrashType>(.*?)</CrashType>', text)
 		if crash_type and crash_type.group(1) == 'Ensure':
 			continue
@@ -193,6 +208,57 @@ def editor_log_is_moving():
 	if size != editor_log['size']:
 		editor_log.update(size=size, grew_at=time.time())
 	return time.time() - editor_log['grew_at'] < SILENT_HOLD_SECONDS
+
+
+memory_check = {'at': 0.0, 'found': [], 'over': {}}
+
+
+def memory_hogs():
+	"""Agent-driven tools over AGENT_TOOL_LIMIT_GB of private memory, and the PC's free memory when it runs low."""
+	if time.time() - memory_check['at'] < MEMORY_CHECK_SECONDS:
+		return memory_check['found']
+	memory_check['at'] = time.time()
+	kernel32, psapi = ctypes.windll.kernel32, ctypes.windll.psapi
+
+	class Counters(ctypes.Structure):
+		_fields_ = [('cb', ctypes.c_ulong), ('PageFaultCount', ctypes.c_ulong)] + [(name, ctypes.c_size_t) for name in (
+			'PeakWorkingSetSize', 'WorkingSetSize', 'QuotaPeakPagedPoolUsage', 'QuotaPagedPoolUsage',
+			'QuotaPeakNonPagedPoolUsage', 'QuotaNonPagedPoolUsage', 'PagefileUsage', 'PeakPagefileUsage')]
+
+	class Status(ctypes.Structure):
+		_fields_ = [('length', ctypes.c_ulong), ('load', ctypes.c_ulong)] + [(name, ctypes.c_ulonglong) for name in (
+			'totalPhys', 'availPhys', 'totalPageFile', 'availPageFile', 'totalVirtual', 'availVirtual', 'availExtended')]
+
+	found = []
+	pids = (ctypes.c_ulong * 4096)()
+	needed = ctypes.c_ulong()
+	psapi.EnumProcesses(ctypes.byref(pids), ctypes.sizeof(pids), ctypes.byref(needed))
+	for pid in pids[:needed.value // ctypes.sizeof(ctypes.c_ulong)]:
+		process = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+		if not process:
+			continue
+		path = ctypes.create_unicode_buffer(1024)
+		size = ctypes.c_ulong(len(path))
+		if kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)) and os.path.basename(path.value).lower() in AGENT_TOOL_EXES:
+			counters = Counters()
+			counters.cb = ctypes.sizeof(counters)
+			if psapi.GetProcessMemoryInfo(process, ctypes.byref(counters), counters.cb):
+				gigabytes = counters.PagefileUsage / 2 ** 30
+				name = os.path.basename(path.value).lower()
+				if gigabytes > AGENT_TOOL_LIMIT_GB:
+					over_since = memory_check['over'].setdefault(pid, time.time())
+					found.append(('hog:%d' % pid, 'MEMORY HOG %s pid %d: %.1f GB private, limit %d GB, over for %d min; find the agent driving it, have it save and close the tool' % (
+						name, pid, gigabytes, AGENT_TOOL_LIMIT_GB, (time.time() - over_since) // 60)))
+				else:
+					memory_check['over'].pop(pid, None)
+		kernel32.CloseHandle(process)
+	status = Status()
+	status.length = ctypes.sizeof(status)
+	kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+	if status.availPhys / 2 ** 30 < LOW_FREE_MEMORY_GB:
+		found.append(('lowmem', 'LOW MEMORY: %.1f GB free of %.0f GB; the desktop lags and background shells get stopped' % (status.availPhys / 2 ** 30, status.totalPhys / 2 ** 30)))
+	memory_check['found'] = found
+	return found
 
 
 def read_json(path):
@@ -491,7 +557,7 @@ def wake_idle_astras(db, cards, memory, processes):
 	woken = memory['astra'].setdefault('woken', {})
 	for card in cards:
 		channel = astra.channel_of(card)
-		is_idle = card.get('isAlive') and card.get('state') == ASTRA_CLOSABLE_STATE and not card.get('tool') and not card.get('subagentsRunning') and not card.get('question')
+		is_idle = card.get('isAlive') and card.get('state') in ASTRA_TURN_OVER_STATES and not card.get('tool') and not card.get('subagentsRunning') and not card.get('question')
 		if not channel or not is_idle or not astra.undelivered(db, channel) or time.time() - woken.get(channel, 0) < ASTRA_WAKE_RETRY_SECONDS:
 			continue
 		windows = astra.windows_of(channel, astra.thread_of(card), processes)
@@ -506,7 +572,7 @@ def look_after_astras(feed, cards, memory):
 	book = memory.setdefault('astra', {})
 	book.setdefault('closing', {})
 	book.setdefault('closed', {})
-	is_candidate = any(astra.channel_of(card) and card.get('isAlive') and card.get('state') == ASTRA_CLOSABLE_STATE for card in cards)
+	is_candidate = any(astra.channel_of(card) and card.get('isAlive') and card.get('state') in ASTRA_TURN_OVER_STATES for card in cards)
 	if not (is_candidate or book['closing'] or book['closed']):
 		return []
 	with contextlib.closing(astra.connect()) as db:
@@ -542,7 +608,7 @@ def stalled_bridges(cards):
 	for card in cards:
 		channel = astra.channel_of(card)
 		quiet = seconds_since(card.get('lastEventAt'))
-		if not channel or not card.get('isAlive') or card.get('state') != ASTRA_CLOSABLE_STATE or quiet is None or quiet < BRIDGE_STALL_SECONDS:
+		if not channel or not card.get('isAlive') or card.get('state') not in ASTRA_TURN_OVER_STATES or quiet is None or quiet < BRIDGE_STALL_SECONDS:
 			continue
 		for partner in cards:
 			is_listening = any(bridge.get('channel') == channel and bridge.get('isListening') for bridge in partner.get('bridges') or [])
@@ -568,6 +634,92 @@ def master_mail(memory):
 	memory['mailSeen'] = rows[-1][0]
 	first = rows[-1][1].split('\n', 1)[0][:120]
 	return ['MAIL %d for %s, newest: %s | read it: .claude/scripts/orch.cmd --as %s inbox %s' % (len(rows), MASTER_INBOX, first, MASTER_INBOX, MASTER_INBOX)]
+
+
+TOUCHED_TAIL_BYTES = 4_000_000
+
+
+def touched_by(packages, cards, before):
+	"""Live agents whose recent transcript names one of `packages` (an asset's short name), so a refusal over dirt no script
+	recorded (an editor MCP call, a script outside ue_python.py) is traced to its agent instead of put to the user as maybe theirs."""
+	short = [name.rsplit('/', 1)[-1] for name in packages if name]
+	found = []
+	for card in cards:
+		path = card.get('transcript')
+		if not card.get('isAlive') or not path or card.get('name') == MASTER_AGENT_NAME:
+			continue
+		try:
+			with open(path, 'rb') as transcript:
+				transcript.seek(max(0, os.path.getsize(path) - TOUCHED_TAIL_BYTES))
+				tail = transcript.read().decode('utf-8', 'replace')
+		except OSError:
+			continue
+		if any(name in calls for calls in tool_calls(tail, before) for name in short):
+			found.append('#%s %s' % (card.get('number'), card.get('name')))
+	return found
+
+
+def tool_calls(tail, before):
+	"""The input of each tool call in a transcript tail made before `before` (epoch seconds), leaving out messages to other
+	agents: a blocked agent names the packages in its report of the refusal and looks into them after it, and only the agent
+	whose own scripts or calls named them earlier dirtied them."""
+	for row in tail.splitlines():
+		if '"tool_use"' not in row:
+			continue
+		try:
+			parsed = json.loads(row)
+			at = datetime.fromisoformat(parsed.get('timestamp', '').replace('Z', '+00:00')).timestamp()
+		except ValueError:
+			continue
+		if at >= before:
+			continue
+		content = (parsed.get('message') or {}).get('content') or []
+		for block in content:
+			if isinstance(block, dict) and block.get('type') == 'tool_use':
+				text = json.dumps(block.get('input'))
+				if 'orch.cmd' not in text and block.get('name') != 'SendMessage':
+					yield text
+
+
+def close_refusals(memory, cards):
+	"""Every close or map load refused over unsaved work since the last look (dirty_packages.note_refusal), so a blocked lane
+	never waits on the Master Agent hearing of it from the blocked agent."""
+	try:
+		size = os.path.getsize(CLOSE_REFUSALS)
+	except OSError:
+		# The first refusal creates the file, and is read from its start.
+		memory['refusalsSeen'] = 0
+		return []
+	seen = memory.get('refusalsSeen')
+	if seen is None or seen > size:
+		memory['refusalsSeen'] = size
+		return []
+	if size == seen:
+		return []
+	with open(CLOSE_REFUSALS, encoding='utf-8', errors='replace') as log:
+		log.seek(seen)
+		rows = log.read().splitlines()
+	memory['refusalsSeen'] = size
+	# A script retried in a loop is refused every few seconds over the same packages, so one line per refusal kind and package
+	# set, with its count, and say() keeps it quiet for REPEAT_SECONDS.
+	refusals = {}
+	for row in rows:
+		try:
+			entry = json.loads(row)
+		except ValueError:
+			continue
+		packages = entry.get('packages') or []
+		names = ', '.join(name for name, _ in packages)
+		key = 'refusal:%s:%s:%s' % (entry.get('what'), entry.get('grant') or '-', names)
+		if key in refusals:
+			refusals[key][1] += 1
+			continue
+		who = label(entry['owner'], cards) if entry.get('owner') else 'no grant'
+		touched = touched_by([name for name, _ in packages], cards, entry.get('at') or time.time())
+		refusals[key] = ['CLOSE REFUSED (%s) %s %s: %s | %s%s' % (entry.get('what'), (entry.get('grant') or '-')[:8], who,
+			names[:200], (packages[0][1] if packages else '')[:120],
+			' | TOUCHED BY %s: agent dirt, discard it now (editor_rebuild.py --discard), never ask the user' % ', '.join(touched) if touched else ''), 1]
+	return [(key, line if count == 1 else '%s (x%d)' % (line, count)) for key, (line, count) in refusals.items()]
 
 
 def look(feed, cards, memory):
@@ -613,11 +765,15 @@ def look(feed, cards, memory):
 			say('long:' + lane['id'], 'LONG HOLD %s %s: %d min against %s declared, %d waiting: %s' % (lane['id'][:8], lane['kind'], held // 60, lane.get('minutes'), len(queue), label(lane['owner'], cards)))
 	for line in new_crash_reports(memory):
 		lines.append(line)
+	for key, line in close_refusals(memory, cards):
+		say(key, line)
 	lines += master_mail(memory)
 	for pid, title in editor_dialogs():
 		say('dialog:%d' % pid, 'EDITOR DIALOG pid %d: "%s" is waiting for a click, and everything on the lane waits on it' % (pid, title))
 	for pid, frozen_for in frozen_editors():
 		say('frozen:%d' % pid, 'FROZEN EDITOR pid %d: its window has not answered for %d s; everything on the lane waits on it' % (pid, frozen_for))
+	for key, line in memory_hogs():
+		say(key, line)
 	lines += hand_over_bridges(cards, memory)
 	for channel, card, partner in stalled_bridges(cards):
 		key = 'stall:%s:%s' % (channel, card.get('lastEventAt'))
@@ -629,7 +785,7 @@ def look(feed, cards, memory):
 		say('astra', 'ASTRA WATCH FAILED: %r' % error)
 	if (lane or queue) and time.time() - memory.get('improvedAt', 0) >= IMPROVE_EVERY_SECONDS:
 		memory['improvedAt'] = time.time()
-		lines.append('IMPROVE: %d h since the last look at where the time goes' % (IMPROVE_EVERY_SECONDS // 3600))
+		lines.append('IMPROVE: %g hours since the last look at where the time goes' % (IMPROVE_EVERY_SECONDS / 3600))
 	is_user_holding = (feed.get('hold') or {}).get('on')
 	if queue and not lane and feed.get('occupants') and not is_user_holding and seconds_since_user_input() > USER_AT_KEYBOARD_SECONDS:
 		say('occupant', 'OCCUPANT, %d queued behind it: %s' % (len(queue), '; '.join(str(o) for o in feed['occupants'])[:200]))
@@ -640,6 +796,14 @@ def look(feed, cards, memory):
 			say('unclaimed', 'UNCLAIMED LANE: free for %d s with %d queued, head %s: %s' % (time.time() - memory['freeSince'], len(lane_queue), lane_queue[0]['id'][:8], label(lane_queue[0]['owner'], cards)))
 	else:
 		memory['freeSince'] = None
+	others = [card for card in cards if card.get('isAlive') and card.get('name') != MASTER_AGENT_NAME]
+	is_anyone_working = lane is not None or queue or any(card.get('state') in BUSY_STATES for card in others)
+	if cards and not is_anyone_working:
+		memory['idleSince'] = memory.get('idleSince') or time.time()
+		if time.time() - memory['idleSince'] > ALL_IDLE_SECONDS and 'allidle:%d' % memory['idleSince'] not in said:
+			say('allidle:%d' % memory['idleSince'], 'ALL IDLE: no agent has worked and the lane has been free for %d min; start any job waiting on everyone being done' % ((time.time() - memory['idleSince']) // 60))
+	elif cards:
+		memory['idleSince'] = None
 	return lines
 
 

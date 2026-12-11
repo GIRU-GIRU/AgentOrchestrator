@@ -6,6 +6,10 @@ A manager for running many agentic AIs on many subscriptions at once: for exampl
 
 It is designed for Unreal Engine but its fine to use it on anything. A separate orchestration layer lets the agents work together on the editor, on multiple editors and on shared assets without tripping over each other.
 
+It also shows Neon agents (Google's Antigravity CLI, `agy`). Those are read only for now, you can't send to them or rename them from the manager.
+
+The easiest way to set it all up is to clone the repo, open Claude Code or Codex in it and ask it to set everything up for you. `CLAUDE.md` tells it what to do.
+
 ## Master Agent
 
 You can spawn a MASTER AGENT (right click → *New MASTER AGENT*). It manages all the other agents and sorts them out when they get stuck or deadlocked. It is also useful for queueing things like deployments or pushes to run once all the work is completed and tested.
@@ -22,14 +26,33 @@ It is also the agent to use for developing Agent Manager itself, if you want to 
 |---|---|
 | Right click → *New Claude* / *New Codex* | New agent |
 | Right click → *New category* | Group agents in a box |
-| `B` | Toggle usage stats |
 | `C` | Toggle agent chat |
 | `A` | `/all`: message every agent |
 | `T` | Notes |
+| `S` | SFX recorder |
 | `Space` | Recentre |
+| `Ctrl` + `Z` | Undo what you last did on the canvas |
 | `Ctrl` + left click | Close an agent showing the big ✕ (its process is no longer detected) |
 
 There are other bindings; the app lists them.
+
+## Skins
+
+The *skin* button in the header changes the look. Medieval Retro is the default now, Standard is the old plain look.
+
+## SFX recorder
+
+`S` opens a recorder for making sound effects with your own voice. Record some takes, tell its agent how they should sound ("raspy", "ghostly", "more demonic") and it tweaks the effects. Then export the WAVs, or tell it to put them in your project and it starts an agent there to do it. Your other agents can export takes too through the `sfx` MCP server, setup is in `AgentManager/README.md`.
+
+## Claude Code mods
+
+`ClaudeMods/` has two mods for Claude Code: Slayer Think, a medieval thinking line with a sword, and Slayer Banner, a horned helmet on the welcome screen. The Medieval Retro skin uses their colours.
+
+```
+claude plugin marketplace add <repo>/ClaudeMods
+claude plugin install slayer-think@agent-orchestrator-mods --scope user
+claude plugin install slayer-banner@agent-orchestrator-mods --scope user
+```
 
 ## Requirements
 
@@ -122,8 +145,9 @@ dotnet run --project AgentManager.App
 | Path | What it is |
 |---|---|
 | `.claude/scripts/` | The orchestrator (`orch.cmd`, `orch/orch.py`), its rules (`orchestration.md`), its tests (`tests/orch_test.py`, run with `python .claude/scripts/tests/orch_test.py`) and editor helpers (`tools/`) |
-| `.claude/skills/` | Claude Code skills: `agent-manager`, `master-agent`, `orchestration-benchmark` (measuring lane time with `bench.py`), `ai-bridge`, `all` |
+| `.claude/skills/` | Claude Code skills: `agent-manager`, `master-agent`, `orchestration-benchmark` (measuring lane time with `bench.py`), `ai-bridge`, `all`, `sfx-recorder` |
 | `AgentManager/` | The Agent Manager app (.NET, WPF + Blazor) and its tests |
+| `ClaudeMods/` | The two Claude Code mods |
 | `AgentOrchestratorPlugin/` | The Unreal Editor plugin |
 | `CLAUDE.md`, `AGENTS.md` | Guidance for agents working on this repository |
 

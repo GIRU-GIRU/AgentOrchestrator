@@ -7,6 +7,12 @@ public static class Launcher
 {
     private static readonly string[] SESSION_PREFIXES = ["CLAUDE", "CODEX"];
 
+    /// <summary>
+    /// What an agent's shell sets so its own tools print plain text. Inherited by a terminal, they turn Claude Code's
+    /// whole window grey (a manager restarted from a Codex shell gets <c>NO_COLOR=1</c>, <c>TERM=dumb</c>).
+    /// </summary>
+    private static readonly HashSet<string> SESSION_SHELL_VARIABLES = new(StringComparer.OrdinalIgnoreCase) { "NO_COLOR", "TERM", "COLORTERM", "PAGER", "GIT_PAGER", "GH_PAGER" };
+
     public static string WindowsTerminal => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "wt.exe");
 
     /// <summary>
@@ -31,12 +37,13 @@ public static class Launcher
     }
 
     /// <summary>
-    /// A Claude or Codex variable that only this process has: one a parent agent set for its children. The same name set
-    /// in the user's or the machine's environment is the user's own configuration and is kept.
+    /// A Claude or Codex variable, or one of an agent shell's plain-output variables, that only this process has: one a
+    /// parent agent set for its children. The same name set in the user's or the machine's environment is the user's own
+    /// configuration and is kept.
     /// </summary>
     public static bool IsSessionVariable(string name)
     {
-        var isAgentName = SESSION_PREFIXES.Any(prefix => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        var isAgentName = SESSION_PREFIXES.Any(prefix => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) || SESSION_SHELL_VARIABLES.Contains(name);
         var isConfigured = Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.User) is not null
             || Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.Machine) is not null;
         return isAgentName && !isConfigured;
@@ -45,7 +52,12 @@ public static class Launcher
     /// <summary>The command that starts an agent: its name when it is on PATH, else the known install location.</summary>
     public static string AgentCommand(Model.AgentKind kind)
     {
-        var name = kind == Model.AgentKind.Claude ? "claude" : "codex";
+        var name = kind switch
+        {
+            Model.AgentKind.Claude => "claude",
+            Model.AgentKind.Antigravity => "agy",
+            _ => "codex",
+        };
         var onPath = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)
             .Any(dir => File.Exists(Path.Combine(dir.Trim(), name + ".exe")) || File.Exists(Path.Combine(dir.Trim(), name + ".cmd")));
         if (onPath)
@@ -55,13 +67,18 @@ public static class Launcher
 
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var known = kind == Model.AgentKind.Claude
-            ? Path.Combine(home, ".local", "bin", "claude.exe")
-            : Path.Combine(local, "Programs", "OpenAI", "Codex", "bin", "codex.exe");
+        var known = kind switch
+        {
+            Model.AgentKind.Claude => Path.Combine(home, ".local", "bin", "claude.exe"),
+            Model.AgentKind.Antigravity => Path.Combine(local, "agy", "bin", "agy.exe"),
+            _ => Path.Combine(local, "Programs", "OpenAI", "Codex", "bin", "codex.exe"),
+        };
         return File.Exists(known) ? "\"" + known + "\"" : name;
     }
 
     private static readonly HashSet<string> SHELLS = new(StringComparer.OrdinalIgnoreCase) { "cmd.exe", "powershell.exe", "pwsh.exe", "bash.exe", "sh.exe" };
+
+    private static readonly HashSet<string> CONSOLE_HOSTS = new(StringComparer.OrdinalIgnoreCase) { "conhost.exe", "OpenConsole.exe" };
 
     /// <summary>The shell an agent runs in, when it was started from one: it outlives the agent and keeps its window open.</summary>
     public static (int Pid, long Start)? ShellOf(int pid, ProcessTable processes)
@@ -100,6 +117,44 @@ public static class Launcher
         }
 
         Process.Start(start);
+    }
+
+    /// <summary>
+    /// Ends what a script's shell is running, found by the script's path on the shell's command line, so it can only ever be that one
+    /// shell's. The window is never touched: a terminal process hosts every agent's window, so the script's clean exit closes this one.
+    /// </summary>
+    public static bool EndWhatScriptRuns(string scriptPath)
+    {
+        var processes = ProcessTable.Capture();
+        var shell = processes.Named("cmd.exe").FirstOrDefault(entry => processes.CommandLine(entry.Pid)?.Contains(scriptPath, StringComparison.OrdinalIgnoreCase) == true);
+        if (shell is null)
+        {
+            return false;
+        }
+
+        var hasEnded = false;
+        foreach (var child in processes.All.Where(entry => entry.ParentPid == shell.Pid && !CONSOLE_HOSTS.Contains(entry.Exe)))
+        {
+            try
+            {
+                using var process = Process.GetProcessById(child.Pid);
+                process.Kill(entireProcessTree: true);
+                hasEnded = true;
+            }
+            catch (Exception exception) when (exception is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                Diagnostics.AppLog.Error("accounts", $"could not end the sign-in's {child.Exe}", exception);
+            }
+        }
+
+        return hasEnded;
+    }
+
+    /// <summary>Found the same way as <see cref="EndWhatScriptRuns"/>: a shell holding the script's path on its command line. A sign-in's window closed by hand leaves nothing else to see.</summary>
+    public static bool IsScriptRunning(string scriptPath)
+    {
+        var processes = ProcessTable.Capture();
+        return processes.Named("cmd.exe").Any(entry => processes.CommandLine(entry.Pid)?.Contains(scriptPath, StringComparison.OrdinalIgnoreCase) == true);
     }
 
     public static void OpenFolder(string path)

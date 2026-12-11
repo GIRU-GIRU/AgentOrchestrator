@@ -21,6 +21,11 @@ public sealed class ProcessTable
 
     private const int COMMAND_LINE_BUFFER = 32768;
 
+    private const long BOOT_MARGIN_TICKS = TimeSpan.TicksPerMinute;
+
+    /// <summary>This boot's start as a FILETIME; the tick count keeps running through sleep, so it is never later than the real boot.</summary>
+    public static long BootedAt { get; } = DateTime.UtcNow.ToFileTimeUtc() - Environment.TickCount64 * TimeSpan.TicksPerMillisecond;
+
     private readonly Dictionary<int, ProcessEntry> byPid;
 
     private readonly Dictionary<int, long> startTimes;
@@ -37,7 +42,7 @@ public sealed class ProcessTable
 
     /// <summary>
     /// Read one process at a time: the kernel's list of every process (<c>CreateToolhelp32Snapshot</c>) walks every thread too,
-    /// and took 0.3 to 0.6 s of CPU a poll on a machine running 11,000 threads. A process this user cannot open is still
+    /// which costs a lot of CPU a poll on a machine running many threads. A process this user cannot open is still
     /// listed, named through its pid, with no parent.
     /// </summary>
     public static ProcessTable Capture()
@@ -178,6 +183,11 @@ public sealed class ProcessTable
         return time;
     }
 
+    /// <summary>
+    /// A recorded start from before this boot is a process that is gone, whatever now holds its pid: after a restart Windows
+    /// can hand an agent's old pid to a system process whose start time this user cannot read, and an unreadable start counts as
+    /// a match, which would keep the card alive and point Close at the wrong process.
+    /// </summary>
     public bool IsAlive(int pid, long expectedStart)
     {
         if (!Exists(pid))
@@ -188,6 +198,11 @@ public sealed class ProcessTable
         if (expectedStart <= 0)
         {
             return true;
+        }
+
+        if (expectedStart < BootedAt - BOOT_MARGIN_TICKS)
+        {
+            return false;
         }
 
         var start = StartTime(pid);

@@ -9,10 +9,10 @@ public sealed class CodexMasterWatchTests
     [Fact]
     public void TheWakeIsOneLineThatSaysItIsNotTheUser()
     {
-        var line = CodexMasterWatch.WakeLine([("C:/w/wake-1.txt", "QUEUED Build by Docs Agent, 4 min\nIMPROVE lane 31%\n")]);
+        var line = CodexMasterWatch.WakeLine([("C:/w/wake-1.txt", "QUEUED Build by Docs site, 4 min\nIMPROVE lane 31%\n")]);
 
         Assert.StartsWith(CodexMasterWatch.WAKE_PREFIX, line);
-        Assert.Contains("QUEUED Build by Docs Agent, 4 min", line);
+        Assert.Contains("QUEUED Build by Docs site, 4 min", line);
         Assert.Contains("(+1 more lines)", line);
         Assert.Contains("C:/w/wake-1.txt", line);
         Assert.DoesNotContain("\n", line);

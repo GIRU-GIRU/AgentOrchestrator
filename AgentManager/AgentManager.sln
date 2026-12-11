@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AgentManager.App", "AgentMa
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AgentManager.Tests", "AgentManager.Tests\AgentManager.Tests.csproj", "{594DCCAC-D10A-430E-907E-94EF7CDFD175}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SfxMcp", "SfxMcp\SfxMcp.csproj", "{0908BD55-255D-481C-B013-D835348EF1C8}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -55,6 +57,18 @@ Global
 		{594DCCAC-D10A-430E-907E-94EF7CDFD175}.Release|x64.Build.0 = Release|Any CPU
 		{594DCCAC-D10A-430E-907E-94EF7CDFD175}.Release|x86.ActiveCfg = Release|Any CPU
 		{594DCCAC-D10A-430E-907E-94EF7CDFD175}.Release|x86.Build.0 = Release|Any CPU
+		{0908BD55-255D-481C-B013-D835348EF1C8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0908BD55-255D-481C-B013-D835348EF1C8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0908BD55-255D-481C-B013-D835348EF1C8}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{0908BD55-255D-481C-B013-D835348EF1C8}.Debug|x64.Build.0 = Debug|Any CPU
+		{0908BD55-255D-481C-B013-D835348EF1C8}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{0908BD55-255D-481C-B013-D835348EF1C8}.Debug|x86.Build.0 = Debug|Any CPU
+		{0908BD55-255D-481C-B013-D835348EF1C8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0908BD55-255D-481C-B013-D835348EF1C8}.Release|Any CPU.Build.0 = Release|Any CPU
+		{0908BD55-255D-481C-B013-D835348EF1C8}.Release|x64.ActiveCfg = Release|Any CPU
+		{0908BD55-255D-481C-B013-D835348EF1C8}.Release|x64.Build.0 = Release|Any CPU
+		{0908BD55-255D-481C-B013-D835348EF1C8}.Release|x86.ActiveCfg = Release|Any CPU
+		{0908BD55-255D-481C-B013-D835348EF1C8}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

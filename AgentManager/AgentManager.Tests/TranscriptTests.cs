@@ -104,7 +104,7 @@ public sealed class RegistryBusyTests : IDisposable
     [Fact]
     public void ATurnThatEndedOnARequestIsRedWithASubagentRunningAndTheRegistryBusy()
     {
-        EndTurn("The page is ready. Your call:");
+        EndTurn("The pose is ready. Your call:");
 
         Assert.Equal(AgentState.NeedsInput, StateClassifier.Classify(Read(), null).State);
     }
@@ -167,9 +167,9 @@ public sealed class RegistryBusyTests : IDisposable
 public sealed class AstraTitleTests
 {
     [Theory]
-    [InlineData(AgentKind.Codex, "Astra: api-docs", false, true)]
-    [InlineData(AgentKind.Codex, "Astra: api-docs", true, false)]
-    [InlineData(AgentKind.Claude, "Astra: api-docs", false, false)]
+    [InlineData(AgentKind.Codex, "Astra: login-flow", false, true)]
+    [InlineData(AgentKind.Codex, "Astra: login-flow", true, false)]
+    [InlineData(AgentKind.Claude, "Astra: login-flow", false, false)]
     [InlineData(AgentKind.Codex, "Astra", false, false)]
     [InlineData(AgentKind.Codex, "Astra review of the door", false, false)]
     [InlineData(AgentKind.Codex, "Run orch inbox command", false, false)]
@@ -182,17 +182,17 @@ public sealed class AstraTitleTests
     [Fact]
     public void ThePromptAReopenedAstraIsGivenStillTitlesItsCard()
     {
-        var card = BridgeRules.AstraTitle("Run .claude/scripts/orch.cmd --as astra-api-docs inbox api-docs and do what it says. Put --as astra-api-docs before the command word on every orch.cmd call in this job.");
+        var card = BridgeRules.AstraTitle("Run .claude/scripts/orch.cmd --as astra-login-flow inbox login-flow and do what it says. Put --as astra-login-flow before the command word on every orch.cmd call in this job.");
 
-        Assert.Equal("Astra: api-docs", card);
+        Assert.Equal("Astra: login-flow", card);
         Assert.True(BridgeRules.LeavesNoClosedCard(AgentKind.Codex, card, false));
     }
 
     [Theory]
-    [InlineData("Run .claude/scripts/orch.cmd --as astra-api-docs inbox api-docs and do what it says. Put --as astra-api-docs before the command word on every orch.cmd call in this job.", "Astra: api-docs")]
-    [InlineData("Run .claude/scripts/orch.cmd --as astra-cache-layer inbox cache-layer and do what it says.", "Astra: cache-layer")]
+    [InlineData("Run .claude/scripts/orch.cmd --as astra-login-flow inbox login-flow and do what it says. Put --as astra-login-flow before the command word on every orch.cmd call in this job.", "Astra: login-flow")]
+    [InlineData("Run .claude/scripts/orch.cmd --as astra-export-csv inbox export-csv and do what it says.", "Astra: export-csv")]
     [InlineData("Run the game and check the door", null)]
-    [InlineData("Run .claude/scripts/orch.cmd inbox api-docs", null)]
+    [InlineData("Run .claude/scripts/orch.cmd inbox login-flow", null)]
     [InlineData(null, null)]
     public void AnAstraWindowIsTitledByItsChannel(string? firstPrompt, string? expected)
     {
@@ -206,6 +206,21 @@ public sealed class AstraTitleTests
         var stored = Json.OneLine($"Run .claude/scripts/orch.cmd --as astra-{channel} inbox {channel} and do what it says.", 120);
 
         Assert.StartsWith("Astra: xxx", BridgeRules.AstraTitle(stored));
+    }
+}
+
+public sealed class PromptNumberTests
+{
+    [Fact]
+    public void PromptsQueuedTogetherShareATimestampButNotANumber()
+    {
+        var tracker = new SessionTracker();
+        var at = new DateTimeOffset(2030, 1, 2, 3, 4, 5, TimeSpan.Zero);
+
+        tracker.Prompt(at, "the search box is empty");
+        tracker.Prompt(at, "please put the old results back");
+
+        Assert.Equal([1, 2], tracker.RecentPrompts.Select(p => p.Number));
     }
 }
 
@@ -272,13 +287,24 @@ public sealed class ClaudeLinesTests
     {
         var tracker = new SessionTracker();
         var chat = new ChatLog();
-        var line = """{"type":"assistant","timestamp":"2026-11-01T10:00:00Z","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":10,"cache_read_input_tokens":100,"cache_creation_input_tokens":5,"output_tokens":7},"content":[{"type":"text","text":"a"}]}}""";
+        var line = """{"type":"assistant","timestamp":"2026-11-01T10:00:00Z","message":{"id":"m1","model":"claude-opus-9-9","usage":{"input_tokens":10,"cache_read_input_tokens":100,"cache_creation_input_tokens":5,"output_tokens":7},"content":[{"type":"text","text":"a"}]}}""";
         Apply(line, tracker, chat);
         Apply(line, tracker, chat);
 
         Assert.Equal(122, tracker.TotalTokens);
         Assert.Equal(115, tracker.Context);
-        Assert.Equal("Opus 5.5", ClaudeSource.PrettyModel(tracker.Model));
+        Assert.Equal("Opus 9.9", ClaudeSource.PrettyModel(tracker.Model));
+    }
+
+    [Theory]
+    [InlineData("gpt-9.9-astra", "Astra 9.9")]
+    [InlineData("gpt-9.9", "GPT 9.9")]
+    [InlineData("gpt-9.9-codex-max", "Codex max 9.9")]
+    [InlineData("o4-mini", "o4-mini")]
+    [InlineData(null, "")]
+    public void CodexModelShortensForTheFarZoom(string? model, string expected)
+    {
+        Assert.Equal(expected, CodexSource.ShortModel(model));
     }
 
     private static readonly DateTimeOffset PROCESS_START = new(2026, 11, 1, 9, 0, 0, TimeSpan.Zero);
@@ -287,7 +313,7 @@ public sealed class ClaudeLinesTests
     {
         var tracker = new SessionTracker();
         var chat = new ChatLog();
-        Apply("""{"type":"user","timestamp":"2026-11-01T10:00:00Z","message":{"content":"get the pages up"}}""", tracker, chat);
+        Apply("""{"type":"user","timestamp":"2026-11-01T10:00:00Z","message":{"content":"get the poses up"}}""", tracker, chat);
         Apply("""{"type":"assistant","timestamp":"2026-11-01T10:00:05Z","message":{"id":"m1","content":[{"type":"tool_use","id":"bg1","name":"Bash","input":{"command":".claude/scripts/orch.cmd inbox --wait 300","run_in_background":true}}]}}""", tracker, chat);
         Apply("""{"type":"user","timestamp":"2026-11-01T10:00:06Z","toolUseResult":{"backgroundTaskId":"task1"},"message":{"content":[{"type":"tool_result","tool_use_id":"bg1","content":"running in background"}]}}""", tracker, chat);
         Apply("""{"type":"assistant","timestamp":"2026-11-01T10:00:10Z","message":{"id":"m2","stop_reason":"end_turn","content":[{"type":"text","text":"Waiting on Astra."}]}}""", tracker, chat);
@@ -309,6 +335,19 @@ public sealed class ClaudeLinesTests
         var (tracker, chat) = StartBackgroundListener();
 
         Apply("""{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-01T10:05:00Z","content":"<task-notification>\n<task-id>task1</task-id>\n<tool-use-id>bg1</tool-use-id>\n<status>completed</status>\n</task-notification>"}""", tracker, chat);
+
+        Assert.Equal(0, tracker.RunningCommandsSince(PROCESS_START));
+        Assert.Null(tracker.ListeningSince(PROCESS_START));
+    }
+
+    [Fact]
+    public void ANotificationWrittenBeforeItsCallStillEndsTheCommand()
+    {
+        var tracker = new SessionTracker();
+        var chat = new ChatLog();
+        Apply("""{"type":"user","timestamp":"2026-11-01T10:00:00Z","message":{"content":"get the poses up"}}""", tracker, chat);
+        Apply("""{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-01T10:00:06Z","content":"<task-notification>\n<task-id>task1</task-id>\n<tool-use-id>bg1</tool-use-id>\n<status>completed</status>\n</task-notification>"}""", tracker, chat);
+        Apply("""{"type":"assistant","timestamp":"2026-11-01T10:00:05Z","message":{"id":"m1","content":[{"type":"tool_use","id":"bg1","name":"Bash","input":{"command":".claude/scripts/orch.cmd inbox --wait 300","run_in_background":true}}]}}""", tracker, chat);
 
         Assert.Equal(0, tracker.RunningCommandsSince(PROCESS_START));
         Assert.Null(tracker.ListeningSince(PROCESS_START));
@@ -339,7 +378,7 @@ public sealed class ClaudeLinesTests
     {
         var tracker = new SessionTracker();
         var chat = new ChatLog();
-        Apply("""{"type":"assistant","timestamp":"2026-11-01T10:00:05Z","message":{"id":"m1","content":[{"type":"tool_use","id":"bg1","name":"PowerShell","input":{"command":"python -I C:\\tools\\serve.py","run_in_background":true}}]}}""", tracker, chat);
+        Apply("""{"type":"assistant","timestamp":"2026-11-01T10:00:05Z","message":{"id":"m1","content":[{"type":"tool_use","id":"bg1","name":"PowerShell","input":{"command":"python -I C:\\skills\\picks\\serve.py","run_in_background":true}}]}}""", tracker, chat);
 
         Assert.Equal(0, tracker.RunningCommandsSince(PROCESS_START));
         Assert.Equal(1, tracker.RunningServersSince(PROCESS_START));
@@ -429,10 +468,69 @@ public sealed class ClaudeLinesTests
         Apply("""{"type":"assistant","timestamp":"2026-11-01T10:00:02Z","message":{"id":"m2","content":[{"type":"tool_use","id":"b1","name":"Bash","input":{"command":"git status"}}]}}""", tracker, chat);
         Assert.False(tracker.CurrentTool?.UsesEditor);
     }
+
+    [Fact]
+    public void EffortIsUnknownUntilAReplySaysIt()
+    {
+        var tracker = new SessionTracker();
+        Apply("""{"type":"user","timestamp":"2026-11-01T10:00:00Z","message":{"role":"user","content":"look at the footer"}}""", tracker, new ChatLog());
+        Assert.Null(tracker.Effort);
+
+        Apply("""{"type":"assistant","effort":"xhigh","timestamp":"2026-11-01T10:00:01Z","message":{"id":"m1","model":"claude-opus-9-9","content":[{"type":"text","text":"on it"}]}}""", tracker, new ChatLog());
+        Assert.Equal("xhigh", tracker.Effort);
+    }
+
+    [Fact]
+    public void EffortCommandShowsBeforeTheNextReplyWhichStaysTheTruth()
+    {
+        var tracker = new SessionTracker();
+        Apply("""{"type":"assistant","effort":"low","timestamp":"2026-11-01T10:00:00Z","message":{"id":"m1","content":[{"type":"text","text":"done"}]}}""", tracker, new ChatLog());
+
+        Apply("""{"type":"user","timestamp":"2026-11-01T10:00:05Z","message":{"role":"user","content":"<local-command-stdout>Set effort level to xhigh (saved as your default for new sessions): Deeper reasoning than high, just below maximum (on supported models)</local-command-stdout>"},"rowSource":"local"}""", tracker, new ChatLog());
+        Assert.Equal("xhigh", tracker.Effort);
+
+        Apply("""{"type":"assistant","effort":"high","timestamp":"2026-11-01T10:00:09Z","message":{"id":"m2","content":[{"type":"text","text":"ok"}]}}""", tracker, new ChatLog());
+        Assert.Equal("high", tracker.Effort);
+    }
+
+    [Fact]
+    public void AnEffortSettingThatNamesNoLevelShowsNothing()
+    {
+        var tracker = new SessionTracker();
+        Apply("""{"type":"assistant","effort":"max","timestamp":"2026-11-01T10:00:00Z","message":{"id":"m1","content":[{"type":"text","text":"done"}]}}""", tracker, new ChatLog());
+
+        Apply("""{"type":"user","timestamp":"2026-11-01T10:00:05Z","message":{"role":"user","content":"<local-command-stdout>Set effort level to auto</local-command-stdout>"}}""", tracker, new ChatLog());
+
+        Assert.Null(tracker.Effort);
+    }
+
+    [Fact]
+    public void ASubagentsEffortStaysOffItsParent()
+    {
+        var tracker = new SessionTracker();
+        Apply("""{"type":"assistant","effort":"high","timestamp":"2026-11-01T10:00:00Z","message":{"id":"m1","content":[{"type":"text","text":"done"}]}}""", tracker, new ChatLog());
+
+        Apply("""{"type":"assistant","effort":"low","isSidechain":true,"timestamp":"2026-11-01T10:00:01Z","message":{"id":"m2","content":[{"type":"text","text":"sub"}]}}""", tracker, new ChatLog());
+
+        Assert.Equal("high", tracker.Effort);
+    }
 }
 
 public sealed class CodexLinesTests
 {
+    [Fact]
+    public void EffortComesFromEachTurnsContext()
+    {
+        var thread = new CodexThread("x");
+        Assert.Null(thread.Tracker.Effort);
+
+        Apply(thread, """{"timestamp":"2030-01-01T10:00:00.000Z","ordinal":9,"type":"turn_context","payload":{"turn_id":"t1","cwd":"C:\\work","approval_policy":"on-request","model":"gpt-9.9-astra","collaboration_mode":{"mode":"default","settings":{"model":"gpt-9.9-astra","reasoning_effort":"high"}}}}""");
+        Assert.Equal("high", thread.Tracker.Effort);
+
+        Apply(thread, """{"timestamp":"2030-01-01T10:05:00.000Z","ordinal":253,"type":"turn_context","payload":{"turn_id":"t2","cwd":"C:\\work","model":"gpt-9.9-astra","collaboration_mode":{"mode":"default","settings":{"model":"gpt-9.9-astra","reasoning_effort":"xhigh"}}}}""");
+        Assert.Equal("xhigh", thread.Tracker.Effort);
+    }
+
     private static void Apply(CodexThread thread, string json, ChatLog? chat = null)
     {
         CodexLines.Apply(Encoding.UTF8.GetBytes(json), thread, chat ?? new ChatLog(), key => key);
@@ -444,7 +542,7 @@ public sealed class CodexLinesTests
         var thread = new CodexThread("x");
         Apply(thread, """{"timestamp":"2026-11-01T10:00:00Z","type":"event_msg","payload":{"type":"task_started"}}""");
         Apply(thread, """{"timestamp":"2026-11-01T10:00:30Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"FileChange"},"started_at_ms":1793527200000,"completed_at_ms":1793527205000}}""");
-        Apply(thread, """{"timestamp":"2026-11-01T10:00:40Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","parsed_cmd":[{"cmd":"dotnet test App.Tests"}]},"started_at_ms":1793527210000,"completed_at_ms":1793527240000}}""");
+        Apply(thread, """{"timestamp":"2026-11-01T10:00:40Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","parsed_cmd":[{"cmd":"dotnet test Api.Tests"}]},"started_at_ms":1793527210000,"completed_at_ms":1793527240000}}""");
 
         Assert.Equal(5, thread.Tracker.Split.Code);
         Assert.Equal(30, thread.Tracker.Split.Test);
@@ -483,7 +581,7 @@ public sealed class RulesTests
 {
     [Theory]
     [InlineData("Build.bat MyGameEditor Win64 Development", Activity.Build)]
-    [InlineData("dotnet test App.Tests", Activity.Test)]
+    [InlineData("dotnet test Api.Tests", Activity.Test)]
     [InlineData("python .claude/scripts/tools/ue_python.py check.py", Activity.Test)]
     [InlineData(".claude/scripts/orch.cmd acquire --kind PIE --wait 540", Activity.Lane)]
     [InlineData("git status", Activity.Tools)]
@@ -522,16 +620,16 @@ public sealed class BridgeRulesTests
     [Fact]
     public void APostOnAChannelReachesEveryoneButItsSender()
     {
-        var members = new Dictionary<string, string> { ["claude:1"] = "docs agent", ["agent:astra-docs"] = "Astra" };
+        var members = new Dictionary<string, string> { ["claude:1"] = "login agent", ["agent:astra-login"] = "Astra" };
 
         Assert.Equal("Astra", BridgeRules.Audience(members, "claude:1"));
-        Assert.Equal("docs agent", BridgeRules.Audience(members, "agent:astra-docs"));
+        Assert.Equal("login agent", BridgeRules.Audience(members, "agent:astra-login"));
     }
 
     [Fact]
     public void AChannelNobodyElseJoinedSaysSoInsteadOfNamingItself()
     {
-        var members = new Dictionary<string, string> { ["claude:1"] = "docs agent" };
+        var members = new Dictionary<string, string> { ["claude:1"] = "login agent" };
 
         Assert.Equal(BridgeRules.NOBODY_YET, BridgeRules.Audience(members, "claude:1"));
     }
@@ -539,17 +637,17 @@ public sealed class BridgeRulesTests
     [Fact]
     public void SeveralWindowsOfOneAstraCountOnceInAnAudience()
     {
-        var members = new Dictionary<string, string> { ["claude:1"] = "docs agent", ["agent:astra-a"] = "Astra", ["codex:2"] = "Astra", ["claude:3"] = "theme agent" };
+        var members = new Dictionary<string, string> { ["claude:1"] = "login agent", ["agent:astra-a"] = "Astra", ["codex:2"] = "Astra", ["claude:3"] = "docs agent" };
 
-        Assert.Equal("Astra, theme agent", BridgeRules.Audience(members, "claude:1"));
+        Assert.Equal("Astra, docs agent", BridgeRules.Audience(members, "claude:1"));
     }
 
     [Theory]
-    [InlineData(".claude/scripts/orch.cmd inbox login-form --wait 540", "login-form")]
+    [InlineData(".claude/scripts/orch.cmd inbox parser-pull --wait 540", "parser-pull")]
     [InlineData("until out=$(.claude/scripts/orch.cmd inbox --wait 300); [ \"$out\" != \"inbox empty\" ]; do :; done", "*")]
-    [InlineData("python .claude/scripts/orch/orch.py inbox test-suite --wait 60", "test-suite")]
-    [InlineData(".claude/scripts/orch.cmd inbox login-form", null)]
-    [InlineData(".claude/scripts/orch.cmd msg --to login-form \"hi\"", null)]
+    [InlineData("python .claude/scripts/orch/orch.py inbox test-docs --wait 60", "test-docs")]
+    [InlineData(".claude/scripts/orch.cmd inbox parser-pull", null)]
+    [InlineData(".claude/scripts/orch.cmd msg --to parser-pull \"hi\"", null)]
     public void ListeningCommandsNameTheirChannel(string command, string? channel)
     {
         Assert.Equal(channel, BridgeRules.ListenChannel(command));
@@ -569,20 +667,20 @@ public sealed class BridgeRulesTests
     [Fact]
     public void AChannelNobodyJoinedNeverShows()
     {
-        var apiDocs = Channel("api-docs", 1, TimeSpan.FromMinutes(24));
-        var dbMigration = Channel("db-migration", 4, TimeSpan.FromHours(1.8));
+        var loginFlow = Channel("login-flow", 1, TimeSpan.FromMinutes(24));
+        var stateMachine = Channel("state-machine", 4, TimeSpan.FromHours(1.8));
 
-        Assert.False(BridgeRules.IsLive(apiDocs, null, NOW));
-        Assert.False(BridgeRules.IsLive(apiDocs, "api-docs", NOW));
-        Assert.False(BridgeRules.IsLive(dbMigration, null, NOW));
+        Assert.False(BridgeRules.IsLive(loginFlow, null, NOW));
+        Assert.False(BridgeRules.IsLive(loginFlow, "login-flow", NOW));
+        Assert.False(BridgeRules.IsLive(stateMachine, null, NOW));
     }
 
     [Fact]
     public void AJoinedChannelShowsWhileItIsInUseAndThenClearsItself()
     {
-        var justUsed = Channel("release-notes", 38, TimeSpan.FromMinutes(3), ASTRA);
-        var wentQuiet = Channel("release-notes", 38, TimeSpan.FromHours(1.2), ASTRA);
-        var atTheLimit = Channel("release-notes", 38, BridgeRules.QUIET_AFTER, ASTRA);
+        var justUsed = Channel("search-bar", 38, TimeSpan.FromMinutes(3), ASTRA);
+        var wentQuiet = Channel("search-bar", 38, TimeSpan.FromHours(1.2), ASTRA);
+        var atTheLimit = Channel("search-bar", 38, BridgeRules.QUIET_AFTER, ASTRA);
 
         Assert.True(BridgeRules.IsLive(justUsed, null, NOW));
         Assert.False(BridgeRules.IsLive(wentQuiet, null, NOW));
@@ -592,16 +690,16 @@ public sealed class BridgeRulesTests
     [Fact]
     public void AChannelWhosePeerHasGoneClearsAtOnceEvenWhileWaitedOn()
     {
-        var uiTheme = Channel("ui-theme", 5, TimeSpan.FromMinutes(2), ASTRA_GONE);
+        var docsSite = Channel("docs-site", 5, TimeSpan.FromMinutes(2), ASTRA_GONE);
 
-        Assert.False(BridgeRules.IsLive(uiTheme, null, NOW));
-        Assert.False(BridgeRules.IsLive(uiTheme, "ui-theme", NOW));
+        Assert.False(BridgeRules.IsLive(docsSite, null, NOW));
+        Assert.False(BridgeRules.IsLive(docsSite, "docs-site", NOW));
     }
 
     [Fact]
     public void OneLivePeerIsEnoughOnAChannelOfSeveral()
     {
-        var bridge = Channel("test-suite", 9, TimeSpan.FromMinutes(5), ASTRA_GONE, new BridgePeer("Claude", true));
+        var bridge = Channel("test-docs", 9, TimeSpan.FromMinutes(5), ASTRA_GONE, new BridgePeer("Claude", true));
 
         Assert.True(BridgeRules.IsLive(bridge, null, NOW));
     }
@@ -609,61 +707,61 @@ public sealed class BridgeRulesTests
     [Fact]
     public void WaitingOnAChannelByNameKeepsItWhileThePeerIsThereHoweverOld()
     {
-        var bridge = Channel("login-form", 9, TimeSpan.FromHours(30), ASTRA);
+        var bridge = Channel("parser-pull", 9, TimeSpan.FromHours(30), ASTRA);
 
-        Assert.True(BridgeRules.IsLive(bridge, "login-form", NOW));
+        Assert.True(BridgeRules.IsLive(bridge, "parser-pull", NOW));
     }
 
     [Fact]
     public void WaitingOnAnotherChannelOrTheBareInboxKeepsNothingAlive()
     {
-        var quiet = Channel("login-form", 9, TimeSpan.FromHours(3), ASTRA);
+        var quiet = Channel("parser-pull", 9, TimeSpan.FromHours(3), ASTRA);
 
         Assert.False(BridgeRules.IsLive(quiet, BridgeRules.ANY_CHANNEL, NOW));
-        Assert.False(BridgeRules.IsLive(quiet, "test-suite", NOW));
+        Assert.False(BridgeRules.IsLive(quiet, "test-docs", NOW));
     }
 
     [Fact]
     public void AJoinedChannelWithNoMessagesShowsOnlyWhileWaitedOn()
     {
-        var bridge = new BridgeInfo("test-suite", [ASTRA], 0, null, null, false);
+        var bridge = new BridgeInfo("test-docs", [ASTRA], 0, null, null, false);
 
         Assert.False(BridgeRules.IsLive(bridge, null, NOW));
-        Assert.True(BridgeRules.IsLive(bridge, "test-suite", NOW));
+        Assert.True(BridgeRules.IsLive(bridge, "test-docs", NOW));
     }
 
     [Fact]
     public void TwoChannelsWithOneAstraShowTheNewestFirstSoTheCardCountsTheOther()
     {
-        var apiDocs = Channel("api-docs", 3, TimeSpan.FromMinutes(2), ASTRA);
-        var dbMigration = Channel("db-migration", 4, TimeSpan.FromMinutes(20), ASTRA);
-        var waitedOn = Channel("test-suite", 9, TimeSpan.FromMinutes(40), ASTRA) with { IsListening = true };
-        var nobodyJoined = Channel("cache-layer", 1, TimeSpan.FromMinutes(1));
-        var peerGone = Channel("ui-theme", 5, TimeSpan.FromMinutes(1), ASTRA_GONE);
+        var loginFlow = Channel("login-flow", 3, TimeSpan.FromMinutes(2), ASTRA);
+        var stateMachine = Channel("state-machine", 4, TimeSpan.FromMinutes(20), ASTRA);
+        var waitedOn = Channel("test-docs", 9, TimeSpan.FromMinutes(40), ASTRA) with { IsListening = true };
+        var nobodyJoined = Channel("export-csv", 1, TimeSpan.FromMinutes(1));
+        var peerGone = Channel("docs-site", 5, TimeSpan.FromMinutes(1), ASTRA_GONE);
 
-        var shown = BridgeRules.OnCard([dbMigration, nobodyJoined, waitedOn, peerGone, apiDocs], null, NOW);
+        var shown = BridgeRules.OnCard([stateMachine, nobodyJoined, waitedOn, peerGone, loginFlow], null, NOW);
 
-        Assert.Equal(["api-docs", "db-migration", "test-suite"], shown.Select(b => b.Channel).ToArray());
+        Assert.Equal(["login-flow", "state-machine", "test-docs"], shown.Select(b => b.Channel).ToArray());
     }
 
     [Theory]
-    [InlineData("agent:astra-api-docs", null, null, "agent astra-api-docs", "Astra")]
-    [InlineData("agent:astra-db-migration", "gpt-6-astra", "Run astra-db-migration task", "x", "Astra")]
-    [InlineData("codex:13284:639291769646349240", "gpt-6-astra", "Run orch inbox command", "codex 13284", "Astra")]
-    [InlineData("codex:13284:639291769646349240", "gpt-5-codex", "Fix the build", "codex 13284", "Fix the build")]
-    [InlineData("codex:13284:639291769646349240", null, null, "codex 13284", "Codex")]
+    [InlineData("agent:astra-login-flow", null, null, "agent astra-login-flow", "Astra")]
+    [InlineData("agent:astra-state-machine", "gpt-9-astra", "Run astra-state-machine task", "x", "Astra")]
+    [InlineData("codex:606:6000000000000606", "gpt-9-astra", "Run orch inbox command", "codex 606", "Astra")]
+    [InlineData("codex:606:6000000000000606", "gpt-9-codex", "Fix the build", "codex 606", "Fix the build")]
+    [InlineData("codex:606:6000000000000606", null, null, "codex 606", "Codex")]
     [InlineData("agent:reviewer", null, null, "agent reviewer", "reviewer")]
-    [InlineData("claude:55916:639292264656896670", "Opus 5.5", "Cache eviction rewrite", "x", "Cache eviction rewrite")]
-    [InlineData("claude:55916:639292264656896670", null, null, "the owner's title", "the owner's title")]
+    [InlineData("claude:707:6000000000000707", "Opus 9.9", "Rework the export pipeline", "x", "Rework the export pipeline")]
+    [InlineData("claude:707:6000000000000707", null, null, "the owner's title", "the owner's title")]
     public void PeersGoByTheNameTheUserKnows(string owner, string? model, string? cardName, string ownerName, string expected)
     {
         Assert.Equal(expected, BridgeRules.PeerName(owner, model, cardName, ownerName));
     }
 
     [Theory]
-    [InlineData("agent:astra-api-docs", AgentKind.Codex)]
-    [InlineData("codex:13284:639291769646349240", AgentKind.Codex)]
-    [InlineData("claude:55916:639292264656896670", AgentKind.Claude)]
+    [InlineData("agent:astra-login-flow", AgentKind.Codex)]
+    [InlineData("codex:606:6000000000000606", AgentKind.Codex)]
+    [InlineData("claude:707:6000000000000707", AgentKind.Claude)]
     [InlineData("agent:reviewer", null)]
     public void OwnersMatchOnlyTheCardsTheyCanBe(string owner, AgentKind? kind)
     {
@@ -676,8 +774,8 @@ public sealed class BridgeChannelTests
     [Fact]
     public void ChannelsAreFoundInInboxAndMsgCommands()
     {
-        var command = "text(await tools.exec_command({cmd:'.claude/scripts/orch.cmd inbox login-form --wait 540'})); .claude/scripts/orch.cmd msg --to test-suite \"x\"; orch.cmd msg --to claude:1:2 \"y\"";
+        var command = "text(await tools.exec_command({cmd:'.claude/scripts/orch.cmd inbox parser-pull --wait 540'})); .claude/scripts/orch.cmd msg --to test-docs \"x\"; orch.cmd msg --to claude:1:2 \"y\"";
 
-        Assert.Equal(["login-form", "test-suite"], BridgeRules.MentionedChannels(command).ToArray());
+        Assert.Equal(["parser-pull", "test-docs"], BridgeRules.MentionedChannels(command).ToArray());
     }
 }

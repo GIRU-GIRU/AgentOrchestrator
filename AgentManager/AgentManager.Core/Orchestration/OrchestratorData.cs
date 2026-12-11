@@ -18,11 +18,14 @@ public sealed record GrantRow(
 
 public sealed record OwnerRow(string Owner, string Kind, int Pid, string SessionId, string Title, string Cwd);
 
-public sealed record StatusGrant(string Id, string Owner, string Title, string SessionId, string Kind, string State, string Purpose, string Lane, DateTimeOffset? QueuedAt, DateTimeOffset? AcquiredAt, int Position);
+public sealed record StatusGrant(string Id, string Owner, string Title, string SessionId, string Kind, string State, string Purpose, string Lane, DateTimeOffset? QueuedAt, DateTimeOffset? AcquiredAt, int Position, string Activity = "");
 
 public sealed record StatusAgent(string Owner, string Kind, int Pid, string SessionId, string Title, string Cwd, string State, bool WaitingOnUser, string OpenTool, bool HoldsLane, bool Paused);
 
 public sealed record StatusTask(string Id, string Owner, string Title, string State, string NextStep, string BlockedOn, DateTimeOffset? Updated, string Why = "");
+
+/// <summary>An inbox row its owner has not had yet (<c>delivered</c> is not 1, as <c>drain_inbox</c> in orch.py reads it): <paramref name="Owner"/> is the recipient.</summary>
+public sealed record UnreadMail(long Id, string Owner, DateTimeOffset At, string? SenderOwner, string? SenderName, string? Work);
 
 /// <summary>
 /// The orchestrator's live feed, <c>Saved/Orchestration/orch-status.json</c>. Its field names are a contract with
@@ -40,7 +43,8 @@ public sealed record StatusFeed(
     IReadOnlyList<StatusGrant> Grants,
     IReadOnlyList<StatusGrant> Queue,
     IReadOnlyList<StatusAgent> Agents,
-    IReadOnlyList<StatusTask> Tasks)
+    IReadOnlyList<StatusTask> Tasks,
+    IReadOnlyList<int> EditorPids)
 {
     public static StatusFeed Parse(JsonElement root)
     {
@@ -58,13 +62,14 @@ public sealed record StatusFeed(
             root.Items("grants").Select(Grant).ToArray(),
             root.Items("queue").Select(Grant).ToArray(),
             root.Items("agents").Select(Agent).ToArray(),
-            root.Items("tasks").Select(Task).ToArray());
+            root.Items("tasks").Select(Task).ToArray(),
+            root.Items("editors").Select(e => (int)e.Num("pid")).Where(pid => pid > 0).ToArray());
     }
 
     private static StatusGrant Grant(JsonElement g)
     {
         return new StatusGrant(g.Str("id") ?? "", g.Str("owner") ?? "", g.Str("title") ?? "", g.Str("sessionId") ?? "", g.Str("kind") ?? "", g.Str("state") ?? "",
-            g.Str("purpose") ?? "", g.Str("lane") ?? "", Seconds(g, "queuedAt"), Seconds(g, "acquiredAt"), (int)g.Num("position"));
+            g.Str("purpose") ?? "", g.Str("lane") ?? "", Seconds(g, "queuedAt"), Seconds(g, "acquiredAt"), (int)g.Num("position"), g.Str("activity") ?? "");
     }
 
     private static StatusAgent Agent(JsonElement a)

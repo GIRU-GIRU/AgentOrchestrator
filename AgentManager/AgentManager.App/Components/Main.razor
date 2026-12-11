@@ -1,14 +1,27 @@
 @implements IDisposable
+@using AgentManager.Core.State
 @inject AgentHub Hub
 @inject Desktop Desktop
 @inject IJSRuntime JS
+@inject SfxPageRenderer SfxRenderer
 
 <div class="app @(isBooted ? "booted" : "booting") @(chatOpen ? "with-chat" : "")" @onclick="CloseMenu">
 
     @if (!bootGone)
     {
         <div class="boot">
-            <pre class="logo">@LOGO</pre>
+            @if (IsMedieval)
+            {
+                <div class="mr-boot-crest">
+                    @((MarkupString)CREST_SVG)
+                    <div class="mr-boot-title">Agent Manager</div>
+                    <div class="mr-boot-rule" aria-hidden="true">◆═╬━━━━━━━━━━━━━━━━━━━━━▸</div>
+                </div>
+            }
+            else
+            {
+                <pre class="logo">@LOGO</pre>
+            }
             <div class="boot-lines">
                 <div style="--d:0">&gt; reading ~/.claude/sessions <span class="dots">..........</span> <span class="ok">ok</span></div>
                 <div style="--d:1">&gt; tailing transcripts <span class="dots">................</span> <span class="ok">ok</span></div>
@@ -35,6 +48,10 @@
             {
                 var isDaemonUp = view.IsDaemonUp(snapshot.At);
                 <span class="orch-daemon" title="The orchestrator's background process (@view.StateDir): it keeps the lane and queue up to date and resurrects agents. Red means it has stopped; the next orchestrator command or hook starts it again."><span class="@(isDaemonUp ? "daemon-up" : "daemon-down")">●</span> @(isDaemonUp ? "daemon" : "daemon down")</span>
+                var isOpening = isOpeningEditor || Hub.IsLaunchingEditor;
+                var editorPlan = AgentManager.Core.Orchestration.EditorLaunch.Plan(view, isOpening);
+                var stateDir = view.StateDir;
+                <button class="editor-launch editor-launch-@editorPlan.Look.ToString().ToLowerInvariant()" disabled="@(!editorPlan.CanLaunch)" title="@editorPlan.Why" @onclick="() => LaunchEditor(stateDir)" @onclick:stopPropagation="true"><UnrealIcon /><span>@EditorButtonLabel(editorPlan.Look)</span></button>
                 @if (view.HoldOn)
                 {
                     <span class="orch-hold">⏸ you have the editor · agents paused · @Ascii.Duration(snapshot.At - (view.HoldSince ?? snapshot.At))</span>
@@ -48,11 +65,21 @@
                 }</span>
             <ActivityPie Split="Period.Split" />
             <button class="mini @(statsOpen ? "on" : "")" title="Reset the stats, and the history of past stretches" @onclick="ToggleStats" @onclick:stopPropagation="true">stats</button>
+            <button class="mini @(skinMenu is null ? "" : "on")" title="The look of the whole window" @onclick="ToggleSkinMenu" @onclick:stopPropagation="true">skin</button>
             <button class="mini @(sendOpen ? "on" : "")" title="Send a message to every running agent, typed in as your prompt" @onclick="() => OpenSend(null)" @onclick:stopPropagation="true">send <span class="dim">a</span></button>
             <button class="mini @(notesOpen ? "on" : "")" @onclick="ToggleNotes" @onclick:stopPropagation="true">notes <span class="dim">t</span></button>
+            <button class="mini @(sfxOpen ? "on" : "")" title="Record sound effects from your microphone, crop them and put effects on them" @onclick="ToggleSfx" @onclick:stopPropagation="true">sfx <span class="dim">s</span></button>
             <button class="mini @(Hub.Settings.SoundOn ? "on" : "")" title="Sounds when an agent waits on you or finishes" @onclick="ToggleSound" @onclick:stopPropagation="true">♪</button>
             <button class="mini @(chatOpen ? "on" : "")" @onclick="ToggleChat" @onclick:stopPropagation="true">chat <span class="dim">c</span></button>
         </div>
+        @if (snapshot.Progress is { Count: > 0 } laneProgress)
+        {
+            <LaneProgressPanel Items="laneProgress" Now="snapshot.At" OnDismiss="DismissProgress" />
+        }
+        @if (Hub.PersistenceWarning is { } stateWarning)
+        {
+            <div class="error">@stateWarning</div>
+        }
         @if (snapshot.Error is { } error)
         {
             <div class="error">⚠ @error</div>
@@ -63,10 +90,11 @@
         @{ var board = Hub.Board(); var talk = Talk(); }
         <main class="agent-canvas" id="canvas" @oncontextmenu="ShowNewMenu" @oncontextmenu:preventDefault="true">
             <div class="canvas-dots" id="canvas-dots"></div>
+            <div class="am-select-band" id="canvas-band" aria-hidden="true"></div>
             <div class="canvas-world" id="canvas-world">
                 @foreach (var category in board.Categories)
                 {
-                    <CategoryBox @key="category.Id" Category="category" Stats="CanvasLayout.StatsOf(category, board.Cards, visible)" IsEditing="category.Id == editingCategory" OnMenu="ShowCategoryMenu" OnStartRename="StartCategoryRename" OnRenamed="CommitCategoryRename" />
+                    <CategoryBox @key="category.Id" Category="category" Stats="CanvasLayout.StatsOf(category, board.Cards, visible)" Graphs="CanvasLayout.GraphsOf(category, board.Cards, visible)" IsEditing="category.Id == editingCategory" OnMenu="ShowCategoryMenu" OnStartRename="StartCategoryRename" OnRenamed="CommitCategoryRename" />
                 }
                 <svg class="bridge-layer" id="bridge-under" aria-hidden="true"></svg>
                 @if (isBooted)
@@ -74,10 +102,11 @@
                     var order = 0;
                     foreach (var agent in visible.Where(a => !CanvasLayout.IsDocked(a)).OrderBy(a => a.Number).ThenBy(a => a.Key))
                     {
-                        <AgentCard @key="agent.Key" Agent="agent" Now="snapshot.At" Index="order++" Talk="talk.GetValueOrDefault(agent.Key)" Selected="agent.Key == selectedKey" OnOpen="Click" OnMenu="ShowMenu" OnDismiss="key => Act(key, MenuAction.Dismiss)"
+                        <AgentCard @key="agent.Key" Agent="agent" Now="snapshot.At" Index="order++" Talk="talk.GetValueOrDefault(agent.Key)" Selected="agent.Key == selectedKey" Picked="picked.Contains(agent.Key)" OnOpen="Click" OnMenu="ShowMenu" OnDismiss="key => Act(key, MenuAction.Dismiss)"
+                                   OnSubagent="ShowSubagent" OpenSubagent="@(subPop?.Key == agent.Key ? subPop?.Id : null)"
                                    OffersClose="agent.Key == closeOffer && CardClose.CanOffer(agent)" OnCloseOffered="AcceptCloseOffer" IsClosing="IsBeingClosed(agent)"
                                    Rename="@(agent.Key == renameKey ? rename : null)" OnRenameCommit="CommitRename" OnRenameCancel="CancelRename"
-                                   Position="board.Cards.GetValueOrDefault(agent.Key)" IsDimmed="dimmed.Contains(agent.Key)" />
+                                   Position="board.Cards.GetValueOrDefault(agent.Key)" IsDimmed="dimmed.Contains(agent.Key)" IsMedieval="IsMedieval" />
                     }
                 }
                 <svg class="bridge-layer bridge-over" id="bridge-over" aria-hidden="true"></svg>
@@ -86,10 +115,11 @@
             @if (isBooted && visible.FirstOrDefault(CanvasLayout.IsDocked) is { } docked)
             {
                 <div class="canvas-dock" id="canvas-dock">
-                    <AgentCard @key="docked.Key" Agent="docked" Now="snapshot.At" Talk="talk.GetValueOrDefault(docked.Key)" Selected="docked.Key == selectedKey" OnOpen="Click" OnMenu="ShowMenu" OnDismiss="key => Act(key, MenuAction.Dismiss)"
+                    <AgentCard @key="docked.Key" Agent="docked" Now="snapshot.At" Talk="talk.GetValueOrDefault(docked.Key)" Selected="docked.Key == selectedKey" Picked="picked.Contains(docked.Key)" OnOpen="Click" OnMenu="ShowMenu" OnDismiss="key => Act(key, MenuAction.Dismiss)"
+                               OnSubagent="ShowSubagent" OpenSubagent="@(subPop?.Key == docked.Key ? subPop?.Id : null)"
                                OffersClose="docked.Key == closeOffer && CardClose.CanOffer(docked)" OnCloseOffered="AcceptCloseOffer" IsClosing="IsBeingClosed(docked)"
                                Rename="@(docked.Key == renameKey ? rename : null)" OnRenameCommit="CommitRename" OnRenameCancel="CancelRename"
-                               IsDocked="true" IsDimmed="dimmed.Contains(docked.Key)" />
+                               IsDocked="true" IsDimmed="dimmed.Contains(docked.Key)" IsMedieval="IsMedieval" />
                 </div>
             }
 
@@ -112,12 +142,17 @@
 
     <footer class="keys">
         <span><b>←↑↓→</b> select</span><span><b>enter</b>/click raise window</span><span><b>z</b> details</span><span><b>m</b> mark read</span><span><b>f2</b> rename</span>
-        <span><b>right-click</b> options · empty space: new agent or category</span><span><b>drag</b> move · empty space: pan</span><span><b>wheel</b> zoom</span><span><b>space</b> fit all</span><span><b>ctrl+click</b> close a ✕ or finished</span><span><b>ctrl+z</b> undo a close or a deleted box</span><span><b>a</b> send to agents</span><span><b>c</b> chat</span><span><b>t</b> notes</span><span><b>/</b> filter</span><span><b>esc</b> close</span>
+        <span><b>right-click</b> options · empty space: new agent or category</span><span><b>drag</b> move · empty space: pan</span><span><b>shift+drag</b> select · <b>shift+click</b> one · <b>del</b> close them</span><span><b>wheel</b> zoom</span><span><b>space</b> fit all</span><span><b>ctrl+click</b> close a ✕ or finished</span><span><b>ctrl+z</b> undo · <b>ctrl+y</b> redo</span><span><b>a</b> send to agents</span><span><b>c</b> chat</span><span><b>t</b> notes</span><span><b>s</b> sfx recorder</span><span><b>/</b> filter</span><span><b>esc</b> close</span>
     </footer>
 
     @if (notesOpen)
     {
         <NotesPanel OnClose="ToggleNotes" />
+    }
+
+    @if (sfxOpen)
+    {
+        <SfxPanel OnClose="ToggleSfx" OnNotify='text => Notify(text, "ok")' />
     }
 
     @if (sendOpen)
@@ -201,6 +236,41 @@
         </div>
     }
 
+    @if (subPop is { } pop && snapshot.Agents.FirstOrDefault(a => a.Key == pop.Key) is { } parent && parent.Subagents.FirstOrDefault(s => s.Id == pop.Id) is { } sub)
+    {
+        <div class="sub-pop" id="sub-pop" style="left:@(pop.X)px; top:@(pop.Y)px" @onclick:stopPropagation="true">
+            <div class="menu-head">┌─ subagent of #@parent.Number @parent.Name</div>
+            <div class="sub-pop-title">@AgentCard.SubagentLabel(sub)</div>
+            <div class="sub-pop-row">
+                <span class="@(sub.IsRunning ? "live" : "dim")">@(sub.IsRunning ? "● running" : "✓ finished")</span>
+                <span class="dim">@(sub.IsRunning ? "for " + Ascii.Duration(snapshot.At - (sub.StartedAt ?? snapshot.At)) : Ascii.Ago(sub.LastActivity, snapshot.At))</span>
+                <span class="dim">· @sub.Type · @Ascii.Tokens(sub.Tokens) tokens</span>
+            </div>
+            @if (sub.IsRunning && sub.Doing is { } doing)
+            {
+                <div class="sub-pop-row"><span class="dim">doing</span> @Ascii.Clip(doing, 140)</div>
+            }
+            @if (!string.IsNullOrWhiteSpace(sub.LastText))
+            {
+                <div class="sub-pop-said">@Ascii.Clip(sub.LastText, SUB_POP_SAID)</div>
+            }
+        </div>
+    }
+
+    @if (skinMenu is { } skinSpot)
+    {
+        <div class="menu" id="menu" style="left:@(skinSpot.X)px; top:@(skinSpot.Y)px" @onclick:stopPropagation="true">
+            <div class="menu-head">┌─ skin · the look of the whole window</div>
+            @foreach (var skin in Skins.ALL)
+            {
+                var isCurrent = skin.Id == CurrentSkin.Id;
+                <button class="menu-item @(isCurrent ? "am-skin-current" : "")" data-skin-id="@skin.Id" @onclick="() => PickSkin(skin.Id)">
+                    <span class="caret">@(isCurrent ? "●" : "▸")</span><span class="label">@skin.Name</span><span class="hint">@skin.Hint</span>
+                </button>
+            }
+        </div>
+    }
+
     @if (menu is { } open && snapshot.Agents.FirstOrDefault(a => a.Key == open.Key) is { } menuAgent)
     {
         <div class="menu" id="menu" style="left:@(open.X)px; top:@(open.Y)px" @onclick:stopPropagation="true">
@@ -221,6 +291,36 @@
         </div>
     }
 
+    @if (pickMenu is { } pickAt && menu is null && newMenu is null && categoryMenu is null && skinMenu is null)
+    {
+        var closing = picked.ToClose(visible, IsBeingClosed);
+        <div class="menu am-pick-menu" id="menu" style="left:@(pickAt.X)px; top:@(pickAt.Y)px" @onclick:stopPropagation="true">
+            <div class="menu-head">┌─ @picked.Count selected</div>
+            @if (armedCloseMany && closing.Agents.Count > 0)
+            {
+                <div class="am-pick-names">
+                    @foreach (var agent in closing.Agents)
+                    {
+                        <div class="am-pick-name"><KindIcon Kind="agent.Kind" /> @agent.Name</div>
+                    }
+                </div>
+            }
+            @if (closing.LeavesOutMasterAgent)
+            {
+                <div class="am-pick-note">MASTER AGENT is left out</div>
+            }
+            @if (closing.Agents.Count > 0)
+            {
+                <button class="menu-item danger @(armedCloseMany ? "armed" : "")" data-action="CloseMany" @onclick="ChooseCloseMany">
+                    <span class="caret">▸</span><span class="label">@(armedCloseMany ? $"Click again to close {CloseManyLabel(closing.Agents.Count)}" : $"Close {CloseManyLabel(closing.Agents.Count)}")</span><span class="hint">@(armedCloseMany ? "del / enter" : "del")</span>
+                </button>
+            }
+            <button class="menu-item" data-action="ClearSelection" @onclick="ClearPicked">
+                <span class="caret">▸</span><span class="label">Clear the selection</span><span class="hint">esc</span>
+            </button>
+        </div>
+    }
+
     <div class="toasts">
         @foreach (var toast in toasts)
         {
@@ -235,11 +335,64 @@
  █▀█ █▄█ ██▄ █ ▀█  █    █ ▀ █ █▀█ █ ▀█ █▀█ █▄█ ██▄ █▀▄
 """;
 
+    /// <summary>The horned helmet from the banner mod in <c>ClaudeMods/</c>, one class per colour.</summary>
+    private const string CREST = """
+  <i class="t">▟</i>           <i class="t">▐▖</i>
+<i class="m">▗█▛</i>  <i class="s">▗▄▄▌</i><i class="d">▙▄▄</i>  <i class="m">▝█▙</i>
+<i class="h">██</i>  <i class="s">▟███▌</i><i class="d">████▖</i> <i class="h">▐█▌</i>
+<i class="h">▝▜█▌</i><i class="s">████▌</i><i class="d">████▌</i><i class="h">██▀</i>
+    <i class="s">▙▄▄▄▄▄▄▄▄▌</i>
+    <i class="s">▝███▌</i><i class="w">███▛</i>
+      <i class="s">▀▜▌</i><i class="w">█▀▘</i>
+""";
+
+    private static readonly string CREST_SVG = CrestSvg(CREST);
+
+    /// <summary>The sprite's block glyphs as SVG quadrants: the browser draws glyphs at fractional widths, which left seams between the columns.</summary>
+    private static string CrestSvg(string sprite)
+    {
+        var quadrants = new Dictionary<char, int>
+        {
+            ['█'] = 0b1111, ['▀'] = 0b1100, ['▄'] = 0b0011, ['▌'] = 0b1010, ['▐'] = 0b0101, ['▖'] = 0b0010, ['▗'] = 0b0001,
+            ['▘'] = 0b1000, ['▝'] = 0b0100, ['▙'] = 0b1011, ['▛'] = 0b1110, ['▜'] = 0b1101, ['▟'] = 0b0111,
+        };
+        var rects = new System.Text.StringBuilder();
+        var lines = sprite.ReplaceLineEndings("\n").Split('\n');
+        var width = 0;
+        for (var row = 0; row < lines.Length; row++)
+        {
+            var column = 0;
+            foreach (System.Text.RegularExpressions.Match part in System.Text.RegularExpressions.Regex.Matches(lines[row], "<i class=\"(\\w)\">([^<]*)</i>|([^<]+)"))
+            {
+                var colour = part.Groups[1].Success ? part.Groups[1].Value : "";
+                foreach (var glyph in part.Groups[1].Success ? part.Groups[2].Value : part.Groups[3].Value)
+                {
+                    var bits = quadrants.GetValueOrDefault(glyph);
+                    for (var quadrant = 0; quadrant < 4; quadrant++)
+                    {
+                        if ((bits & (0b1000 >> quadrant)) != 0)
+                        {
+                            rects.Append($"<rect class=\"{colour}\" x=\"{column * 2 + quadrant % 2}\" y=\"{row * 4 + quadrant / 2 * 2}\" width=\"1\" height=\"2\"/>");
+                        }
+                    }
+
+                    column++;
+                }
+            }
+
+            width = Math.Max(width, column);
+        }
+
+        return $"<svg class=\"mr-crest\" aria-hidden=\"true\" viewBox=\"0 0 {width * 2} {lines.Length * 4}\" shape-rendering=\"crispEdges\">{rects}</svg>";
+    }
+
     private static readonly TimeSpan MIN_BOOT = TimeSpan.FromMilliseconds(1700);
 
     private static readonly TimeSpan SOUND_GAP = TimeSpan.FromSeconds(2);
 
     private const int TOAST_MS = 2600;
+
+    private bool isOpeningEditor;
 
     private const int TOKEN_STRETCHES_SHOWN = 3;
 
@@ -262,6 +415,7 @@
         (AgentState.UsingEditor, "using editor"),
         (AgentState.Working, "working"),
         (AgentState.NeedsInput, "need input"),
+        (AgentState.AwaitingTest, "to test"),
         (AgentState.Asked, "asked"),
         (AgentState.LaneBlocked, "on lane"),
         (AgentState.Paused, "paused"),
@@ -292,6 +446,13 @@
 
     private string? armedClose;
 
+    private readonly CardSelection picked = new();
+
+    /// <summary>The menu of the Shift selection: on a right-click of a picked card, or Del, which opens it already asking.</summary>
+    private (double X, double Y)? pickMenu;
+
+    private bool armedCloseMany;
+
     /// <summary>Cards the user just closed, so the animation starts on that click and not when the hub next reports it.</summary>
     private readonly HashSet<string> closingNow = [];
 
@@ -313,6 +474,8 @@
 
     private bool notesOpen;
 
+    private bool sfxOpen;
+
     private bool sendOpen;
 
     private bool statsOpen;
@@ -322,6 +485,18 @@
     private string? sendOnly;
 
     private (double X, double Y)? newMenu;
+
+    private (double X, double Y)? skinMenu;
+
+    /// <summary>The skin last put on the page's root, so a re-render sends it again only when it changed.</summary>
+    private string? appliedSkin;
+
+    /// <summary>The subagent tab clicked on a card: the card, the subagent and where the click was.</summary>
+    private (string Key, string Id, double X, double Y)? subPop;
+
+    private const int SUB_POP_SAID = 600;
+
+    private const double SUB_POP_OFFSET = 10;
 
     private Dictionary<string, AgentState>? lastStates;
 
@@ -374,9 +549,16 @@
         if (firstRender)
         {
             selfReference = DotNetObjectReference.Create(this);
+            SfxRenderer.Attach(JS, work => InvokeAsync(work));
             await JS.InvokeVoidAsync("fx.init", selfReference);
             var view = Hub.Board();
             await JS.InvokeVoidAsync("canvas.init", selfReference, new { hasView = view.HasView, panX = view.PanX, panY = view.PanY, zoom = view.Zoom });
+        }
+
+        if (CurrentSkin.Id != appliedSkin)
+        {
+            appliedSkin = CurrentSkin.Id;
+            await JS.InvokeVoidAsync("fx.setSkin", appliedSkin);
         }
 
         var links = isBooted ? AgentManager.Core.Transcripts.BridgeRules.Links(visible, snapshot.At) : [];
@@ -388,9 +570,14 @@
         }
 
         await JS.InvokeVoidAsync("fx.flip");
-        if (menu is not null || newMenu is not null || categoryMenu is not null)
+        if (menu is not null || newMenu is not null || categoryMenu is not null || pickMenu is not null || skinMenu is not null)
         {
             await JS.InvokeVoidAsync("fx.fitMenu", "menu");
+        }
+
+        if (subPop is not null)
+        {
+            await JS.InvokeVoidAsync("fx.fitMenu", "sub-pop");
         }
     }
 
@@ -455,6 +642,7 @@
     {
         var term = filter.Trim();
         visible = snapshot.Agents.Where(a => !removedNow.Contains(a.Key)).ToList();
+        picked.Keep(visible);
         dimmed = term.Length == 0 ? [] : visible.Where(a => !Matches(a, term)).Select(a => a.Key).ToHashSet();
     }
 
@@ -464,11 +652,21 @@
             .Any(text => text?.Contains(term, StringComparison.OrdinalIgnoreCase) == true);
     }
 
-    private void Click((bool Ctrl, string Key) click)
+    private void Click((bool Ctrl, bool Shift, string Key) click)
     {
         var agent = snapshot.Agents.FirstOrDefault(a => a.Key == click.Key);
         if (agent is not null && IsBeingClosed(agent))
         {
+            return;
+        }
+
+        if (click.Shift)
+        {
+            if (agent is not null)
+            {
+                picked.Toggle(agent);
+            }
+
             return;
         }
 
@@ -685,6 +883,9 @@
     {
         menu = null;
         newMenu = null;
+        skinMenu = null;
+        subPop = null;
+        pickMenu = null;
         menuWorld = await WorldAt(request.Args.ClientX, request.Args.ClientY);
         categoryMenu = (request.Id, request.Args.ClientX, request.Args.ClientY);
         StateHasChanged();
@@ -738,11 +939,89 @@
         Hub.SetCanvasView(panX, panY, zoom, width, height);
     }
 
+    /// <summary>One card, or every picked card dragged together: one store write either way.</summary>
     [JSInvokable]
-    public void CanvasCardMovedJs(AgentManager.Core.State.CanvasCardMove move)
+    public void CanvasCardsMovedJs(AgentManager.Core.State.CanvasCardMove[] moves)
     {
-        Hub.MoveCards([move]);
+        Hub.MoveCards(moves);
         Rerender();
+    }
+
+    [JSInvokable]
+    public void CanvasPickedJs(string[] keys)
+    {
+        _ = InvokeAsync(() =>
+        {
+            picked.Add(keys, visible);
+            AgentManager.Core.Diagnostics.AppLog.Info("ui", $"box selection: {keys.Length} cards in the box, {picked.Count} picked");
+            StateHasChanged();
+        });
+    }
+
+    [JSInvokable]
+    public void CanvasEmptyClickJs()
+    {
+        _ = InvokeAsync(() =>
+        {
+            if (picked.Clear())
+            {
+                StateHasChanged();
+            }
+        });
+    }
+
+    private static string CloseManyLabel(int count)
+    {
+        return count == 1 ? "1 window" : $"{count} windows";
+    }
+
+    private void ClearPicked()
+    {
+        picked.Clear();
+        pickMenu = null;
+        armedCloseMany = false;
+    }
+
+    private void ChooseCloseMany()
+    {
+        if (!armedCloseMany)
+        {
+            armedCloseMany = true;
+            return;
+        }
+
+        CloseMany();
+    }
+
+    /// <summary>Each card goes the way its own Close window goes (a live one through <see cref="MenuAction.CloseAgent"/>, a closed one taken off), so Ctrl+Z brings each back as it does one.</summary>
+    private void CloseMany()
+    {
+        var closing = picked.ToClose(visible, IsBeingClosed);
+        pickMenu = null;
+        armedCloseMany = false;
+        picked.Clear();
+        AgentManager.Core.Diagnostics.AppLog.Info("ui", $"close {closing.Agents.Count} windows: {closing.Names}" + (closing.LeavesOutMasterAgent ? " (MASTER AGENT left out)" : ""));
+        foreach (var agent in closing.Agents)
+        {
+            Act(agent.Key, agent.IsAlive ? MenuAction.CloseAgent : MenuAction.Dismiss);
+        }
+    }
+
+    /// <summary>Del asks at once, naming every card, beside the picked cards on screen.</summary>
+    private async Task AskCloseMany()
+    {
+        var closing = picked.ToClose(visible, IsBeingClosed);
+        if (closing.Agents.Count == 0)
+        {
+            Notify(closing.LeavesOutMasterAgent ? "nothing to close: MASTER AGENT is never closed this way" : "nothing to close: they are already closing", "warn");
+            return;
+        }
+
+        var at = await JS.InvokeAsync<double[]>("canvas.anchorOf", closing.Agents.Select(a => a.Key).ToArray());
+        CloseMenu();
+        pickMenu = (at[0], at[1]);
+        armedCloseMany = true;
+        StateHasChanged();
     }
 
     [JSInvokable]
@@ -767,25 +1046,50 @@
     private void ShowMenu((MouseEventArgs Args, string Key) request)
     {
         newMenu = null;
+        skinMenu = null;
+        subPop = null;
         categoryMenu = null;
+        pickMenu = null;
+        armedCloseMany = false;
+        if (picked.Count > 1 && picked.Contains(request.Key))
+        {
+            menu = null;
+            pickMenu = (request.Args.ClientX, request.Args.ClientY);
+            return;
+        }
+
         selectedKey = request.Key;
         menu = (request.Key, request.Args.ClientX, request.Args.ClientY);
     }
 
     private void CloseMenu()
     {
+        subPop = null;
         menu = null;
         newMenu = null;
+        skinMenu = null;
         categoryMenu = null;
+        pickMenu = null;
         armedClose = null;
+        armedCloseMany = false;
         closeOffer = isCloseOfferNew ? closeOffer : null;
         isCloseOfferNew = false;
+    }
+
+    private void ShowSubagent((MouseEventArgs Args, string Key, string SubagentId) request)
+    {
+        var wasOpen = subPop is { } open && open.Key == request.Key && open.Id == request.SubagentId;
+        CloseMenu();
+        subPop = wasOpen ? null : (request.Key, request.SubagentId, request.Args.ClientX + SUB_POP_OFFSET, request.Args.ClientY);
     }
 
     private async Task ShowNewMenu(MouseEventArgs args)
     {
         menu = null;
+        skinMenu = null;
+        subPop = null;
         categoryMenu = null;
+        pickMenu = null;
         menuWorld = await WorldAt(args.ClientX, args.ClientY);
         newMenu = (args.ClientX, args.ClientY);
         StateHasChanged();
@@ -825,19 +1129,20 @@
 
     private List<MenuItem?> MenuFor(AgentSnapshot agent)
     {
-        var tool = agent.Kind == AgentKind.Claude ? "Claude Code" : "Codex";
+        var tool = KindIcon.ToolName(agent.Kind);
         var items = new List<MenuItem?> { new(MenuAction.Details, "View details", "z") };
         if (agent.IsAlive)
         {
             items.Add(new MenuItem(MenuAction.Raise, "Raise its window", "enter"));
         }
 
-        if (agent.IsAlive && !agent.IsMasterAgent && !AgentManager.Core.Transcripts.BridgeRules.IsAstraTitle(agent.Name))
+        var canType = agent.Kind != AgentKind.Antigravity;
+        if (canType && agent.IsAlive && !agent.IsMasterAgent && !AgentManager.Core.Transcripts.BridgeRules.IsAstraTitle(agent.Name))
         {
             items.Add(new MenuItem(MenuAction.Rename, "Rename window (/rename)", "f2"));
         }
 
-        if (agent.State is AgentState.NeedsInput or AgentState.Asked)
+        if (agent.State is AgentState.NeedsInput or AgentState.AwaitingTest or AgentState.Asked)
         {
             items.Add(new MenuItem(MenuAction.MarkRead, "Mark as read", "m"));
         }
@@ -846,14 +1151,14 @@
             items.Add(new MenuItem(MenuAction.MarkUnread, "Mark as unread", "m"));
         }
 
-        if (!agent.IsAlive)
+        if (!agent.IsAlive && !Hub.IsResuming(agent.Key))
         {
-            items.Add(new MenuItem(MenuAction.Resume, $"Open in {tool} (/resume)", "r"));
+            items.Add(new MenuItem(MenuAction.Resume, $"Open in {tool} ({(agent.Kind == AgentKind.Antigravity ? "--conversation" : "/resume")})", "r"));
         }
 
         var pinLabel = agent.IsMasterAgent ? (agent.Pinned ? "Unpin (onto the canvas)" : "Pin (dock top left)") : agent.Pinned ? "Unpin" : "Pin to the top";
         items.Add(new MenuItem(MenuAction.Pin, pinLabel, "p"));
-        if (agent.IsAlive)
+        if (canType && agent.IsAlive)
         {
             items.Add(new MenuItem(MenuAction.SendMessage, "Send a message…", ""));
         }
@@ -916,8 +1221,8 @@
                 Hub.MarkUnread(key);
                 break;
             case MenuAction.Resume:
-                Hub.Resume(key);
-                Notify($"▸ {agent.ResumeCommand}", "ok");
+                var resume = Hub.Resume(key);
+                Notify(resume.How, resume.IsSent ? "ok" : "warn");
                 break;
             case MenuAction.CloseAgent:
                 BeginClose(agent);
@@ -1033,9 +1338,33 @@
         AgentManager.Core.Diagnostics.AppLog.Info("ui", notesOpen ? "notes opened" : "notes closed");
     }
 
+    private void ToggleSfx()
+    {
+        sfxOpen = !sfxOpen;
+        AgentManager.Core.Diagnostics.AppLog.Info("ui", sfxOpen ? "sfx recorder opened" : "sfx recorder closed");
+    }
+
     private void ToggleSound()
     {
         Hub.ChangeSettings(s => s.SoundOn = !s.SoundOn);
+    }
+
+    private Skin CurrentSkin => Skins.Of(Hub.Settings.Skin);
+
+    private bool IsMedieval => CurrentSkin.Id == Skins.MEDIEVAL_RETRO;
+
+    private void ToggleSkinMenu(MouseEventArgs args)
+    {
+        var wasOpen = skinMenu is not null;
+        CloseMenu();
+        skinMenu = wasOpen ? null : (args.ClientX, args.ClientY);
+    }
+
+    private void PickSkin(string id)
+    {
+        skinMenu = null;
+        AgentManager.Core.Diagnostics.AppLog.Info("ui", "skin: " + id);
+        Hub.ChangeSettings(s => s.Skin = Skins.Of(id).Id);
     }
 
     /// <summary>
@@ -1067,8 +1396,8 @@
                 continue;
             }
 
-            var isWaiting = agent.State is AgentState.Asked or AgentState.NeedsInput;
-            var isFinished = agent.State is AgentState.Finished or AgentState.Paused;
+            var isWaiting = agent.State is AgentState.Asked or AgentState.NeedsInput or AgentState.AwaitingTest;
+            var isFinished = !agent.IsWorking && agent.State is AgentState.Finished or AgentState.Paused;
             sound = isWaiting ? "await" : isFinished ? sound ?? "finish" : sound;
         }
 
@@ -1105,26 +1434,33 @@
     }
 
     [JSInvokable]
-    public void UndoRemovalJs()
+    public void UndoJs()
     {
-        _ = InvokeAsync(() =>
-        {
-            var step = Hub.BringBackLastRemoved(DateTimeOffset.Now);
-            if (step is RemovedCard card)
-            {
-                removedNow.Remove(card.Key);
-                closingNow.Remove(card.Key);
-            }
+        _ = InvokeAsync(() => ShowUndo(Hub.Undo(DateTimeOffset.Now), isRedo: false));
+    }
 
-            var back = step switch
-            {
-                RemovedCard removed => removed.Name,
-                DeletedCategory deleted => $"category {deleted.Category.Name}",
-                _ => null,
-            };
-            Notify(back is null ? "nothing to bring back" : $"↩ {back} is back", back is null ? "warn" : "ok");
-            StateHasChanged();
-        });
+    [JSInvokable]
+    public void RedoJs()
+    {
+        _ = InvokeAsync(() => ShowUndo(Hub.Redo(DateTimeOffset.Now), isRedo: true));
+    }
+
+    private void ShowUndo(UndoStep? step, bool isRedo)
+    {
+        if (step is RemovedCard card)
+        {
+            removedNow.Remove(card.Key);
+            closingNow.Remove(card.Key);
+        }
+
+        if (step is CreatedCategory created && editingCategory == created.Id)
+        {
+            editingCategory = null;
+        }
+
+        var what = isRedo ? "redo" : "undo";
+        Notify(step is null ? $"nothing to {what}" : (isRedo ? "↪ " : "↩ ") + AgentHub.Describe(step, isRedo), step is null ? "warn" : "ok");
+        StateHasChanged();
     }
 
     [JSInvokable]
@@ -1145,6 +1481,12 @@
 
     private void HandleKey(string key)
     {
+        if (pickMenu is not null && armedCloseMany && key is "Delete" or "Enter")
+        {
+            CloseMany();
+            return;
+        }
+
         switch (key)
         {
             case "Escape":
@@ -1152,11 +1494,22 @@
                 {
                     closeOffer = null;
                 }
-                else if (menu is not null || newMenu is not null || categoryMenu is not null)
+                else if (subPop is not null)
+                {
+                    subPop = null;
+                }
+                else if (menu is not null || newMenu is not null || categoryMenu is not null || pickMenu is not null || skinMenu is not null)
                 {
                     menu = null;
                     newMenu = null;
+                    skinMenu = null;
                     categoryMenu = null;
+                    pickMenu = null;
+                    armedCloseMany = false;
+                }
+                else if (sfxOpen)
+                {
+                    ToggleSfx();
                 }
                 else if (statsOpen)
                 {
@@ -1174,7 +1527,7 @@
                 {
                     detailKey = null;
                 }
-                else
+                else if (!picked.Clear())
                 {
                     selectedKey = null;
                 }
@@ -1211,6 +1564,9 @@
             case "p" when selectedKey is not null:
                 Act(selectedKey, MenuAction.Pin);
                 break;
+            case "Delete" when picked.Count > 0:
+                _ = AskCloseMany();
+                break;
             case "Delete" when selectedKey is not null:
                 Act(selectedKey, MenuAction.Dismiss);
                 break;
@@ -1222,6 +1578,9 @@
                 break;
             case "t":
                 ToggleNotes();
+                break;
+            case "s":
+                ToggleSfx();
                 break;
             case "a":
                 OpenSend(null);
@@ -1245,6 +1604,39 @@
             selectedKey = next;
             _ = JS.InvokeVoidAsync("canvas.reveal", next);
         }
+    }
+
+    private string EditorButtonLabel(AgentManager.Core.Orchestration.EditorButton look)
+    {
+        return look switch
+        {
+            AgentManager.Core.Orchestration.EditorButton.Opening => "OPENING EDITOR…",
+            AgentManager.Core.Orchestration.EditorButton.Open => "EDITOR OPEN",
+            _ => "LAUNCH EDITOR",
+        };
+    }
+
+    private async Task LaunchEditor(string stateDir)
+    {
+        if (isOpeningEditor)
+        {
+            return;
+        }
+
+        await OpenEditor(stateDir);
+    }
+
+    private async Task OpenEditor(string stateDir)
+    {
+        isOpeningEditor = true;
+        var result = await Task.Run(() => Hub.LaunchEditor(stateDir));
+        isOpeningEditor = false;
+        Notify("editor: " + result.How, result.IsUp ? "ok" : "warn", result.IsUp ? TOAST_MS : LONG_TOAST_MS);
+    }
+
+    private void DismissProgress(string key)
+    {
+        Hub.DismissProgress(key);
     }
 
     private void Notify(string text, string kind, int lasts = TOAST_MS)

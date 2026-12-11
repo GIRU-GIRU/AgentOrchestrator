@@ -52,12 +52,39 @@ public sealed partial class ClaudeSource
         sessionsDir = Path.Combine(claudeDir, "sessions");
     }
 
+    /// <summary>Folders whose sessions are the manager's own helpers (the SFX agent), never cards: a headless run registers itself like any other while it runs.</summary>
+    public List<string> IgnoredFolders { get; } = [];
+
+    public static bool IsInFolder(string? cwd, IEnumerable<string> folders)
+    {
+        if (string.IsNullOrWhiteSpace(cwd))
+        {
+            return false;
+        }
+
+        string Normal(string path)
+        {
+            try
+            {
+                return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            }
+            catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                return path;
+            }
+        }
+
+        var full = Normal(cwd);
+        return folders.Select(Normal).Any(folder => full.Equals(folder, StringComparison.OrdinalIgnoreCase) || full.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+    }
+
     [GeneratedRegex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")]
     private static partial Regex SessionIdPattern();
 
     public void Poll(ProcessTable processes, ChatLog chat, ManagerStore store, DateTimeOffset now)
     {
         var live = ClaudeRegistryEntry.Read(sessionsDir)
+            .Where(e => !IsInFolder(e.Cwd, IgnoredFolders))
             .Where(e => processes.IsAlive(e.Pid, e.ProcessStart))
             .GroupBy(e => e.SessionId)
             .ToDictionary(g => g.Key, g => g.OrderByDescending(e => e.StatusAt).First());
@@ -167,11 +194,14 @@ public sealed partial class ClaudeSource
                 FirstEventAt = tracker.FirstEventAt,
                 LastEventAt = Max(tracker.LastEventAt, live?.StatusAt) ?? now,
                 LastPromptAt = tracker.LastPromptAt,
+                TurnStartedAt = tracker.TurnStartedAt,
                 Prompts = tracker.RecentPrompts,
                 ListeningOn = live is null ? null : tracker.ListeningSince(live.StartedAt ?? DateTimeOffset.MinValue),
                 IsWaitingOnBridge = isBusy && tracker.IsWaitingOnBridge,
                 RunningCommands = live is null ? 0 : tracker.RunningCommandsSince(live.StartedAt ?? DateTimeOffset.MinValue),
                 RunningServers = live is null ? 0 : tracker.RunningServersSince(live.StartedAt ?? DateTimeOffset.MinValue),
+                RunningMonitors = live is null ? 0 : tracker.RunningMonitorsSince(live.StartedAt ?? DateTimeOffset.MinValue, now),
+                MonitorDetail = live is null ? null : tracker.MonitorDetailSince(live.StartedAt ?? DateTimeOffset.MinValue, now),
                 BridgeChannels = tracker.BridgeChannels,
                 Tokens = tracker.Tokens,
                 SubagentTokens = session.Subagents.Values.Sum(s => s.Tracker.TotalTokens),
@@ -186,6 +216,7 @@ public sealed partial class ClaudeSource
                 QuestionText = tracker.QuestionText,
                 QuestionAt = tracker.QuestionAt,
                 PendingQuestion = isWaiting || tracker.PendingQuestion,
+                AnsweredAt = tracker.AnsweredAt,
                 Subagents = session.Subagents.Values
                     .Select(s => s.Info with { IsRunning = s.Info.IsRunning && live is not null && s.Info.LastActivity > now - STALE_SUBAGENT })
                     .OrderByDescending(s => s.LastActivity)
@@ -505,7 +536,8 @@ public sealed partial class ClaudeSource
 
         public string DisplayName => Tracker.Name ?? (Description.Length > 0 ? Description : Type + " " + Short(Id));
 
-        public SubagentInfo Info => new(Id, Type, Description, !IsFinished, Tracker.LastEventAt, Tracker.TotalTokens);
+        public SubagentInfo Info => new(Id, Type, Description, !IsFinished, Tracker.LastEventAt, Tracker.TotalTokens, Tracker.FirstEventAt, Tracker.LastText,
+            Tracker.CurrentTool is { } tool ? tool.Name + " " + tool.Detail : null);
 
         public void ReadMeta(string path)
         {

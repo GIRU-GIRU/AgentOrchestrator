@@ -23,7 +23,8 @@ public interface IAgentConsole
 /// <summary>
 /// Types a line into one agent's own console input, as if the user typed it in that window: the agent reads it as the
 /// user's prompt (a working Claude queues it as a message while it works). It never goes through the desktop or the
-/// focused window, so it cannot land anywhere else, as synthetic desktop input could. A dialog open in the agent would take the keys as its
+/// focused window, so it cannot land anywhere else; synthetic desktop input could
+/// land in whatever window has focus. A dialog open in the agent would take the keys as its
 /// answer, so callers skip agents waiting on one (<see cref="Delivery"/>).
 /// </summary>
 public static class ConsoleInput

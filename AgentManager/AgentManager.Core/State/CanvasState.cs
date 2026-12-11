@@ -42,7 +42,7 @@ public sealed class CanvasCategory
 /// <summary>A category's token meter between two resets.</summary>
 public sealed record CategoryTokenStretch(DateTimeOffset? From, DateTimeOffset To, long Tokens);
 
-/// <summary>The canvas the cards sit on. A card never moves by itself: only a drag or a spawn writes a position.</summary>
+/// <summary>The canvas that replaced the grid. A card never moves by itself: only a drag or a spawn writes a position.</summary>
 public sealed class CanvasState
 {
     public Dictionary<string, CanvasPoint> Cards { get; set; } = [];

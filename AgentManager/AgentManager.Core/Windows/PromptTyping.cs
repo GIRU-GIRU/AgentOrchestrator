@@ -38,6 +38,11 @@ public static class PromptTyping
             if (AgentRename.ReadsAs(Composer.Read(kind, console.ReadScreen()).Text, text))
             {
                 wait(ENTER_DELAY);
+                if (!AgentRename.ReadsAs(Composer.Read(kind, console.ReadScreen()).Text, text))
+                {
+                    return (false, "more was typed into its box before Enter, so nothing was sent and the box was left as it is");
+                }
+
                 return console.PressEnter() ? (true, "typed into its console") : (false, "Enter did not reach its console");
             }
 

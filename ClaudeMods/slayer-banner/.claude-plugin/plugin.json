@@ -1,0 +1,8 @@
+{
+  "name": "slayer-banner",
+  "version": "0.1.0",
+  "description": "Slayer Banner: redraws the welcome logo's mascot as a horned helmet in block characters.",
+  "author": {
+    "name": "Agent Orchestrator contributors"
+  }
+}

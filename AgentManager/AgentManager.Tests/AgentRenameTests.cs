@@ -187,7 +187,7 @@ public sealed class AgentRenameTests
     [Fact]
     public void AnAstraCardIsNamedAfterItsChannel()
     {
-        Assert.False(AgentRename.Plan(Agent(AgentKind.Codex, "Astra: sheathe-draw")).CanType);
+        Assert.False(AgentRename.Plan(Agent(AgentKind.Codex, "Astra: sheet-export")).CanType);
     }
 
     [Fact]
@@ -225,7 +225,7 @@ public sealed class AgentRenameTests
     }
 
     [Theory]
-    [InlineData("  lucerne   arts ", "lucerne arts")]
+    [InlineData("  release   notes ", "release notes")]
     [InlineData("one\r\ntwo\tthree", "one two three")]
     [InlineData("\u0007bell", "bell")]
     public void ANameGoesOnOneLineTrimmed(string typed, string name)
@@ -255,6 +255,7 @@ public sealed class AgentRenameTests
     [Theory]
     [InlineData("MASTER AGENT")]
     [InlineData("master_agent")]
+    [InlineData("Master Agent")]
     [InlineData("Astra: my channel")]
     public void ANameTheManagerWouldActOnIsRefused(string typed)
     {

@@ -1,8 +1,11 @@
 using AgentManager.Core;
 using AgentManager.Core.Chat;
+using AgentManager.Core.Claude;
+using AgentManager.Core.Codex;
 using AgentManager.Core.Model;
 using AgentManager.Core.Orchestration;
 using AgentManager.Core.State;
+using AgentManager.Core.Windows;
 
 namespace AgentManager.Tests;
 
@@ -65,18 +68,18 @@ public sealed class StateClassifierTests
     [Fact]
     public void TaskBlockedOnTheUserNeedsInputUntilRead()
     {
-        var waiting = Agent(working: false) with { LastTextAt = NOW, Lane = Lane() with { TaskTitle = "Review pages", TaskBlockedOnUser = true } };
+        var waiting = Agent(working: false) with { LastTextAt = NOW, Lane = Lane() with { TaskTitle = "Posing pages", TaskBlockedOnUser = true } };
 
         var verdict = StateClassifier.Classify(waiting, null);
         Assert.Equal(AgentState.NeedsInput, verdict.State);
-        Assert.Equal("its task is blocked on you: Review pages", verdict.Reason);
+        Assert.Equal("its task is blocked on you: Posing pages", verdict.Reason);
         Assert.Equal(AgentState.Idle, StateClassifier.Classify(waiting, NOW.AddSeconds(1)).State);
     }
 
     [Fact]
     public void TaskBlockedOnTheUserIsNotRedWhileTheAgentQueuesForTheEditor()
     {
-        var queued = Agent(working: false) with { RunningCommands = 1, LastTextAt = NOW, Lane = Lane() with { TaskTitle = "Molten head", TaskBlockedOnUser = true, QueuedKind = "Editor", QueuePosition = 1 } };
+        var queued = Agent(working: false) with { RunningCommands = 1, LastTextAt = NOW, Lane = Lane() with { TaskTitle = "Search bar", TaskBlockedOnUser = true, QueuedKind = "Editor", QueuePosition = 1 } };
 
         Assert.Equal(AgentState.LaneBlocked, StateClassifier.Classify(queued, null).State);
     }
@@ -131,8 +134,8 @@ public sealed class StateClassifierTests
     [InlineData("Nothing gets built until you say go.")]
     [InlineData("Still waiting on you:")]
     [InlineData("Pick one or a few bases per sound, then tell me.")]
-    [InlineData("Refresh the page, then switch views with the dropdown at the top.")]
-    [InlineData("I still need to know where preview (2).m4a came from.")]
+    [InlineData("Refresh the page, then switch reports with the dropdown at the top.")]
+    [InlineData("I still need to know where report (2).csv came from.")]
     [InlineData("The brief is on a new channel, but nothing reaches Astra until you run this in its window:")]
     [InlineData("Your call:")]
     [InlineData("## Your call")]
@@ -146,9 +149,9 @@ public sealed class StateClassifierTests
     [InlineData("Neither file has been touched, so it still needs you to run this in its window:")]
     [InlineData("Once you've chosen a base, I'll offer layers one at a time.")]
     [InlineData("This changes the design, so I want your yes before building.")]
-    [InlineData("Want me to apply the same fix to the parser? It would bring parse time to about 950 ms and smooth out the startup.")]
-    [InlineData("Or do you want to review more first? Lines 20-22 in the parser are still the main block, and only the lexer can change those.")]
-    [InlineData("Should I do the retry next? I'd do it first, because it blocks every upload after a timeout.")]
+    [InlineData("Want me to apply the same fix to the importer? It would bring its run time to about 950 ms and smooth out the retries.")]
+    [InlineData("Or do you want to profile more first? Lines 20-22 in the importer are still the main block, and only the schema can change those.")]
+    [InlineData("Should I do the cache next? I'd do it first, because it blocks repeated queries after a miss.")]
     [InlineData("I can't rename this window from inside my turn, so please type these here:\n```\n/rename Master Agent\n```")]
     [InlineData("Which one, A or B? I'll start as soon as you've picked and you're done testing.")]
     [InlineData("Should I raise the full timeout too? One. Two. Three. Four. Five.")]
@@ -158,12 +161,14 @@ public sealed class StateClassifierTests
     [InlineData("If you haven't yet, run this in Astra's window:")]
     [InlineData("If you change anything, press Ctrl+S and tell me.")]
     [InlineData("Test it in PIE.")]
-    [InlineData("Run the game and check the door.")]
+    [InlineData("Run the game and check the menu.")]
     [InlineData("Waiting on you.")]
-    [InlineData("You need to run the installer.")]
+    [InlineData("You need to run the packager.")]
     [InlineData("Say go.")]
-    [InlineData("Log in to Perforce, then I can push.")]
-    [InlineData("the four new icons skipped your review, so they stay out unless you approve them.")]
+    [InlineData("Log in to the server, then I can push.")]
+    [InlineData("the four new icons skipped your design review, so they stay out unless you approve them.")]
+    [InlineData("Once login works again, tell me to push and I'll do the final checks and submit.")]
+    [InlineData("Once that build finishes and the editor reopens, you can test straight away, and I'll be here.")]
     public void MessagesThatLeftTheNextStepToTheUser(string message)
     {
         Assert.NotNull(AgentManager.Core.Transcripts.Questions.FindRequest(message));
@@ -173,31 +178,31 @@ public sealed class StateClassifierTests
     [InlineData("You don't need to do anything.")]
     [InlineData("Refresh the page. You don't need to do anything else, and you don't need to do anything today.")]
     [InlineData("I'll tell you as each one finishes.")]
-    [InlineData("If the panel clips the text with no warning, tell me and I'll widen it.")]
+    [InlineData("If the menu clips the text, tell me and I'll widen it.")]
     [InlineData("Tell me if you'd rather leave them alone.")]
     [InlineData("Let me know if you want it changed.")]
     [InlineData("Still waiting on the C++/tools reviewer; its findings also tell me what changed inside the four edited data assets.")]
-    [InlineData("A few skill history lines still say \"change 1377, unsubmitted\"; they'll be corrected.")]
+    [InlineData("A few skill history lines still say \"commit 4f2a9c0, unpushed\"; they'll be corrected.")]
     [InlineData("The rising one is for agents that need you.")]
     [InlineData("Windows only allows sound once you've clicked or pressed a key in the window.")]
-    [InlineData("That button is supposed to stay hidden until you have the admin role.")]
-    [InlineData("Click & Connect not working](https://umod.org/x)")]
-    [InlineData("Your turn is now held back whenever the dragged body is off the middle of your view.")]
+    [InlineData("That button is supposed to be hidden in guest mode until you have the admin role.")]
+    [InlineData("Click & Connect not working](https://example.org/x)")]
+    [InlineData("Your turn is now held back whenever the dragged window is off the middle of your screen.")]
     [InlineData("When Astra posts a candidate I'll publish it to the same page for your yes.")]
     [InlineData("Any finished card whose task is blocked on you goes red.")]
-    [InlineData("The skill docs that were waiting on your Perforce login are updated too.")]
+    [InlineData("The skill docs that were waiting on your server login are updated too.")]
     [InlineData("The build and re-measure are still running. I'll report back when the numbers are in.")]
     [InlineData("I'm waiting in the queue and will carry on automatically when the lane frees up.")]
-    [InlineData("Pushed as change 1378.\n\n| Press | Open |\n|---|---|\n| a | b |")]
+    [InlineData("Pushed as commit 4f2a9c1.\n\n| Press | Open |\n|---|---|\n| a | b |")]
     [InlineData("It's in.\n\n```\nrun this\n```")]
-    [InlineData("The page is http://127.0.0.1:8766/?view=docs and it is built.")]
+    [InlineData("The page is http://127.0.0.1:8766/?report=daily and it is built.")]
     [InlineData("Why did it stall? The waiter matched a word. It's fixed. The test passes. The hold is gone. Nothing else changed.")]
-    [InlineData("Did I break the normal build? No. It uses another config. It runs. It is built. It is tested.")]
+    [InlineData("Did I break the parser? No. It uses another module. It runs. It is built. It is tested.")]
     [InlineData("A soft pair plays, and the icon is a bobbing yellow ?")]
     [InlineData("I'm not holding the build slot; nothing is waiting on you, and nothing is submitted.")]
     [InlineData("I'm putting them straight in the game so you can test, rather than waiting for your approval first, and nothing is submitted.")]
     [InlineData("If you want it changed, tell me.")]
-    [InlineData("It isn't finished. Next:\n- Run the load suite at 30 and 60 ms, and read the numbers.")]
+    [InlineData("It isn't finished. Next:\n- Run the API suite at 30 and 60 ms, and read the numbers.")]
     public void MessagesThatDidNot(string message)
     {
         Assert.Null(AgentManager.Core.Transcripts.Questions.FindRequest(message));
@@ -213,7 +218,7 @@ public sealed class StateClassifierTests
 
     private static BridgeInfo Bridge(params BridgePeer[] peers)
     {
-        return new BridgeInfo("release-notes", peers, 1, NOW, "a", false);
+        return new BridgeInfo("search-bar", peers, 1, NOW, "a", false);
     }
 
     [Fact]
@@ -224,6 +229,47 @@ public sealed class StateClassifierTests
         var verdict = StateClassifier.Classify(posted, null);
         Assert.Equal(AgentState.Finished, verdict.State);
         Assert.Equal("turn ended, nothing asked", verdict.Reason);
+    }
+
+    private const string HANDED_TO_ASTRA = "The bridge to Astra is open. Astra has read the brief and owns the work from here. It will build a few versions of the swing-around and show them on a review page, and nothing goes into the game until you pick one.";
+
+    [Fact]
+    public void HandOffToAWorkingPartnerWaitsOnThePartnerNotTheUser()
+    {
+        var astra = new BridgePeer("Astra", true, "codex:t", IsWorking: true);
+        var handed = Agent(working: false) with { LastTextAt = NOW, LastText = HANDED_TO_ASTRA, Bridges = [Bridge(astra)] };
+
+        var verdict = StateClassifier.Classify(handed, null);
+        Assert.Equal(AgentState.Paused, verdict.State);
+        Assert.Equal("waiting on Astra (search-bar)", verdict.Reason);
+    }
+
+    [Fact]
+    public void HandOffWaitsOnTheUserOnceThePartnerStops()
+    {
+        var astra = new BridgePeer("Astra", true, "codex:t");
+        var handed = Agent(working: false) with { LastTextAt = NOW, LastText = HANDED_TO_ASTRA, Bridges = [Bridge(astra)] };
+
+        Assert.Equal(AgentState.NeedsInput, StateClassifier.Classify(handed, null).State);
+    }
+
+    [Fact]
+    public void AQuestionStaysRedWhileThePartnerWorks()
+    {
+        var astra = new BridgePeer("Astra", true, "codex:t", IsWorking: true);
+        var asking = Agent(working: false) with { LastTextAt = NOW, LastText = "Ship it?", AsksQuestion = true, QuestionAt = NOW, QuestionText = "Ship it?", Bridges = [Bridge(astra)] };
+
+        Assert.Equal(AgentState.NeedsInput, StateClassifier.Classify(asking, null).State);
+    }
+
+    [Fact]
+    public void AWorkingPartnerKeepsAQuietBridgeOnTheCard()
+    {
+        var working = new BridgeInfo("search-bar", [new BridgePeer("Astra", true, "codex:t", IsWorking: true)], 1, NOW.AddHours(-3), "a", false);
+        var idle = working with { Peers = [new BridgePeer("Astra", true, "codex:t")] };
+
+        Assert.True(AgentManager.Core.Transcripts.BridgeRules.IsLive(working, null, NOW));
+        Assert.False(AgentManager.Core.Transcripts.BridgeRules.IsLive(idle, null, NOW));
     }
 
     [Fact]
@@ -239,12 +285,15 @@ public sealed class StateClassifierTests
     public void WaitingOnAJoinedBridgeInTheBackgroundIsNotFinished()
     {
         var astra = new BridgePeer("Astra", true);
-        var bridge = new BridgeInfo("release-notes", [astra], 2, NOW, "Astra", true);
-        var waiting = Agent(working: false) with { LastTextAt = NOW, RunningCommands = 1, Bridges = [bridge] };
+        var bridge = new BridgeInfo("search-bar", [astra], 2, NOW, "Astra", true);
+        var waiting = Agent(working: false) with { LastTextAt = NOW, RunningCommands = 1, ListeningOn = "search-bar", Bridges = [bridge] };
 
         var verdict = StateClassifier.Classify(waiting, null);
-        Assert.Equal(AgentState.Working, verdict.State);
-        Assert.Equal("waiting on release-notes", verdict.Reason);
+        Assert.Equal(AgentState.Paused, verdict.State);
+        Assert.Equal("waiting on Astra (search-bar)", verdict.Reason);
+
+        Assert.Equal(AgentState.Working, StateClassifier.Classify(waiting with { RunningCommands = 2 }, null).State);
+        Assert.Equal(AgentState.Working, StateClassifier.Classify(waiting with { IsWorking = true }, null).State);
     }
 
     [Fact]
@@ -441,34 +490,86 @@ public sealed class StateClassifierTests
 
     private static LaneInfo OpenTask(string? blockedOn = null, DateTimeOffset? updated = null, bool onUser = false, string? why = null, string? next = null)
     {
-        return Lane() with { TaskTitle = "Build the banks", TaskBlockedOn = blockedOn, TaskWhy = why, TaskNext = next, TaskBlockedOnUser = onUser, TaskUpdatedAt = updated ?? NOW };
+        return Lane() with { TaskTitle = "Build the assets", TaskBlockedOn = blockedOn, TaskWhy = why, TaskNext = next, TaskBlockedOnUser = onUser, TaskUpdatedAt = updated ?? NOW };
     }
 
     private static PromptLine[] PromptsAt(params int[] minutesAgo)
     {
-        return minutesAgo.Select(m => new PromptLine(NOW.AddMinutes(-m), "go")).ToArray();
+        return minutesAgo.Select((m, i) => new PromptLine(NOW.AddMinutes(-m), "go", i + 1)).ToArray();
     }
 
     [Fact]
     public void ATurnThatEndedWithItsTaskBlockedOnAnotherAgentIsPausedAndSaysOnWhat()
     {
-        var waiting = Agent(working: false) with { LastTextAt = NOW, Lane = OpenTask(blockedOn: "parser-hook", why: "its decision on the tap") };
+        var waiting = Agent(working: false) with { LastTextAt = NOW, Lane = OpenTask(blockedOn: "parser-fix", why: "its decision on the tap") };
 
         var verdict = StateClassifier.Classify(waiting, null);
 
         Assert.Equal(AgentState.Paused, verdict.State);
-        Assert.Equal("waiting on parser-hook: its decision on the tap", verdict.Reason);
+        Assert.Equal("waiting on parser-fix: its decision on the tap", verdict.Reason);
     }
 
     [Fact]
     public void ATurnThatEndedWithItsTaskStillInProgressIsPausedAndSaysWhatIsNext()
     {
-        var open = Agent(working: false) with { LastTextAt = NOW, Lane = OpenTask(next: "build the banks") };
+        var open = Agent(working: false) with { LastTextAt = NOW, Lane = OpenTask(next: "build the assets") };
 
         var verdict = StateClassifier.Classify(open, null);
 
         Assert.Equal(AgentState.Paused, verdict.State);
-        Assert.Equal("task still open, next: build the banks", verdict.Reason);
+        Assert.Equal("task still open, next: build the assets", verdict.Reason);
+    }
+
+    [Fact]
+    public void ATaskWaitingOnTheUsersTestIsTurquoiseUntilRead()
+    {
+        var waiting = Agent(working: false) with { LastTextAt = NOW, Lane = OpenTask(blockedOn: LaneInfo.USER_TEST, why: "try the app in PIE and watch the retry") };
+
+        var verdict = StateClassifier.Classify(waiting, null);
+        Assert.Equal(AgentState.AwaitingTest, verdict.State);
+        Assert.Equal("waiting on you to test: try the app in PIE and watch the retry", verdict.Reason);
+        Assert.Equal(AgentState.Idle, StateClassifier.Classify(waiting, NOW.AddSeconds(1)).State);
+        Assert.Equal("waiting on you to test: Build the assets", StateClassifier.Classify(waiting with { Lane = OpenTask(blockedOn: LaneInfo.USER_TEST) }, null).Reason);
+    }
+
+    [Fact]
+    public void ATaskWaitingOnTheUsersTestBeatsTheWordsOfItsLastMessage()
+    {
+        var asking = Agent(working: false) with { LastTextAt = NOW, LastText = "Your call: try it in PIE and tell me how it feels.", AsksQuestion = true, QuestionAt = NOW, QuestionText = "Does it feel right?" };
+
+        Assert.Equal(AgentState.NeedsInput, StateClassifier.Classify(asking, null).State);
+        Assert.Equal(AgentState.AwaitingTest, StateClassifier.Classify(asking with { Lane = OpenTask(blockedOn: LaneInfo.USER_TEST) }, null).State);
+    }
+
+    [Fact]
+    public void ATaskWaitingOnTheUsersTestIsNotTurquoiseWhileAPromptBlocksOrTheAgentWorksOrQueues()
+    {
+        var waiting = Agent(working: false) with { LastTextAt = NOW, Lane = OpenTask(blockedOn: LaneInfo.USER_TEST) };
+
+        Assert.Equal(AgentState.NeedsInput, StateClassifier.Classify(waiting with { PendingQuestion = true, QuestionText = "Allow the edit?" }, null).State);
+        Assert.Equal(AgentState.Working, StateClassifier.Classify(waiting with { IsWorking = true }, null).State);
+        var queued = waiting with { RunningCommands = 1, Lane = waiting.Lane! with { QueuedKind = "PIE", QueuePosition = 1 } };
+        Assert.Equal(AgentState.LaneBlocked, StateClassifier.Classify(queued, null).State);
+        Assert.Equal(AgentState.AwaitingTest, StateClassifier.Classify(waiting with { RunningCommands = 1 }, null).State);
+    }
+
+    [Fact]
+    public void ATaskBlockedOnTheUserThatTheUserHasSinceAnsweredIsNotRed()
+    {
+        var answered = Agent(working: false) with
+        {
+            LastTextAt = NOW,
+            Prompts = PromptsAt(2),
+            Lane = OpenTask(blockedOn: "user", onUser: true, updated: NOW.AddMinutes(-10), why: "Page v5: the user finishes those holds"),
+        };
+
+        var verdict = StateClassifier.Classify(answered, null);
+        Assert.Equal(AgentState.Paused, verdict.State);
+        Assert.Equal("its task still says it waits on you, but you answered since: Page v5: the user finishes those holds", verdict.Reason);
+
+        Assert.Equal(AgentState.Working, StateClassifier.Classify(answered with { Subagents = [new SubagentInfo("s", "Plan", "plan", true, NOW, 0)] }, null).State);
+        Assert.Equal(AgentState.NeedsInput, StateClassifier.Classify(answered with { Lane = answered.Lane! with { TaskUpdatedAt = NOW } }, null).State);
+        Assert.Equal(AgentState.NeedsInput, StateClassifier.Classify(answered with { Prompts = [] }, null).State);
     }
 
     [Fact]
@@ -522,7 +623,7 @@ public sealed class StateClassifierTests
     [Fact]
     public void HoldingTheLaneBeatsPaused()
     {
-        var holding = Agent(working: false) with { LastTextAt = NOW, Lane = Holder() with { TaskTitle = "Build the banks", TaskUpdatedAt = NOW } };
+        var holding = Agent(working: false) with { LastTextAt = NOW, Lane = Holder() with { TaskTitle = "Build the assets", TaskUpdatedAt = NOW } };
 
         Assert.Equal(AgentState.UsingEditor, StateClassifier.Classify(holding, null).State);
     }
@@ -534,6 +635,268 @@ public sealed class StateClassifierTests
 
         Assert.Equal(AgentState.Working, StateClassifier.Classify(agent, null).State);
     }
+
+    private static BridgeInfo CacheBridge(BridgePeer peer, bool isListening = false)
+    {
+        return new BridgeInfo("cache-layer", [peer], 3, NOW, "a", isListening);
+    }
+
+    [Fact]
+    public void AWaitDeclaredOnAnotherAgentThisTurnDecidesOverItsWords()
+    {
+        var astra = new BridgePeer("Astra", true, "codex:t", Owner: "agent:astra-cache-layer");
+        var declared = Agent(working: false) with
+        {
+            LastTextAt = NOW,
+            LastPromptAt = NOW.AddMinutes(-10),
+            LastText = "Your call: pick a pose once Astra posts them.",
+            AsksQuestion = true,
+            QuestionAt = NOW,
+            QuestionText = "Shorts or trousers?",
+            Bridges = [CacheBridge(astra)],
+            Lane = OpenTask(blockedOn: "agent:astra-cache-layer", why: "round 5 renders", updated: NOW.AddMinutes(-1)),
+        };
+
+        var verdict = StateClassifier.Classify(declared, null);
+
+        Assert.Equal(AgentState.Paused, verdict.State);
+        Assert.Equal("waiting on Astra (cache-layer): round 5 renders", verdict.Reason);
+    }
+
+    [Fact]
+    public void AWaitOnAnotherAgentEndsWhenItsReplyWakesTheAgent()
+    {
+        var astra = new BridgePeer("Astra", true, "codex:t", Owner: "agent:astra-cache-layer");
+        var woken = Agent(working: false) with
+        {
+            LastTextAt = NOW,
+            LastPromptAt = NOW.AddMinutes(-30),
+            TurnStartedAt = NOW.AddMinutes(-2),
+            AsksQuestion = true,
+            QuestionAt = NOW,
+            QuestionText = "Which one, A or B?",
+            Bridges = [CacheBridge(astra)],
+            Lane = OpenTask(blockedOn: "agent:astra-cache-layer", why: "round 5", updated: NOW.AddMinutes(-10)),
+        };
+
+        Assert.Equal(AgentState.NeedsInput, StateClassifier.Classify(woken, null).State);
+        Assert.Equal(AgentState.Paused, StateClassifier.Classify(woken with { TurnStartedAt = NOW.AddMinutes(-20) }, null).State);
+    }
+
+    [Fact]
+    public void AWaitOnItsWorkersEndsWhenTheyFinishAndWakeIt()
+    {
+        var woken = Agent(working: false) with
+        {
+            LastTextAt = NOW,
+            LastText = "All three workers are back. Which build do you want first, A or B?",
+            AsksQuestion = true,
+            QuestionAt = NOW,
+            QuestionText = "Which build do you want first, A or B?",
+            LastPromptAt = NOW.AddMinutes(-60),
+            TurnStartedAt = NOW.AddMinutes(-1),
+            Lane = OpenTask(blockedOn: "agents", why: "3 background workers", updated: NOW.AddMinutes(-50)),
+        };
+
+        Assert.Equal(AgentState.NeedsInput, StateClassifier.Classify(woken, null).State);
+    }
+
+    [Fact]
+    public void AWaitDeclaredOnAnotherAgentInAnEarlierTurnGivesWayToANewRequest()
+    {
+        var earlier = Agent(working: false) with
+        {
+            LastTextAt = NOW,
+            LastPromptAt = NOW.AddMinutes(-5),
+            LastText = "Refresh the page and pick one.",
+            Lane = OpenTask(blockedOn: "agent:astra-x", updated: NOW.AddMinutes(-20)),
+        };
+
+        Assert.Equal(AgentState.NeedsInput, StateClassifier.Classify(earlier, null).State);
+        Assert.Equal(AgentState.Paused, StateClassifier.Classify(earlier with { LastText = "It's built." }, null).State);
+    }
+
+    [Fact]
+    public void AWaitDeclaredOnItsBackgroundWorkIsGreenWhileThatWorkRunsAndPausedAfter()
+    {
+        var running = Agent(working: false) with
+        {
+            LastTextAt = NOW,
+            LastText = "Then I'll give you what you need to try in game.",
+            Subagents = [new SubagentInfo("s", "general", "boss", true, NOW, 0)],
+            Lane = OpenTask(blockedOn: StateClassifier.ON_BACKGROUND, why: "three workers"),
+        };
+
+        Assert.Equal((AgentState.Working, "1 subagents running"), (StateClassifier.Classify(running, null).State, StateClassifier.Classify(running, null).Reason));
+        var done = running with { Subagents = [] };
+        Assert.Equal("waiting on its background work: three workers", StateClassifier.Classify(done, null).Reason);
+    }
+
+    [Fact]
+    public void AWaitOnTheUserAnsweredInAQuestionDialogIsNotRed()
+    {
+        var answered = Agent(working: false) with
+        {
+            LastTextAt = NOW,
+            AnsweredAt = NOW.AddMinutes(-1),
+            Lane = OpenTask(blockedOn: "user", onUser: true, updated: NOW.AddMinutes(-8), why: "approve round 4"),
+        };
+
+        var verdict = StateClassifier.Classify(answered, null);
+
+        Assert.Equal(AgentState.Paused, verdict.State);
+        Assert.Equal("its task still says it waits on you, but you answered since: approve round 4", verdict.Reason);
+        Assert.Equal(AgentState.NeedsInput, StateClassifier.Classify(answered with { AnsweredAt = NOW.AddMinutes(-9) }, null).State);
+    }
+
+    [Fact]
+    public void APostFromThePartnerThatBriefedItAnswersItsDeclaredTestAndItsWords()
+    {
+        var partner = new BridgePeer("Cache rework", true, "claude:h", Owner: "claude:1:1");
+        var bridge = CacheBridge(partner) with { UnreadForMeAt = NOW.AddMinutes(1), UnreadForMeFrom = "Cache rework", WorksForPartner = true };
+        var astra = Agent(working: false) with
+        {
+            Kind = AgentKind.Codex,
+            LastTextAt = NOW,
+            LastText = "Your call: approve the look.",
+            Bridges = [bridge],
+            Lane = OpenTask(blockedOn: LaneInfo.USER_TEST, why: "round 4 approval", updated: NOW.AddSeconds(-10)),
+        };
+
+        var verdict = StateClassifier.Classify(astra, null);
+
+        Assert.Equal(AgentState.Paused, verdict.State);
+        Assert.Equal("unread mail from Cache rework on cache-layer, posted 12:01", verdict.Reason);
+        var olderPost = astra with { Bridges = [bridge with { UnreadForMeAt = NOW.AddMinutes(-1) }] };
+        Assert.Equal(AgentState.AwaitingTest, StateClassifier.Classify(olderPost, null).State);
+    }
+
+    /// <summary>A real case, replayed on a scratch run: its own Astra posted its result after the Claude filed task test, and the card fell from turquoise to paused.</summary>
+    [Fact]
+    public void ItsOwnWorkersPostDoesNotAnswerTheUsersTest()
+    {
+        var astra = new BridgePeer("Astra", true, "codex:t", Owner: "agent:astra-login-page");
+        var bridge = new BridgeInfo("login-page", [astra], 4, NOW, "Astra", false, null, NOW.AddMinutes(1), "Astra: login-page");
+        var claude = Agent(working: false) with { LastTextAt = NOW, Bridges = [bridge], Lane = OpenTask(blockedOn: LaneInfo.USER_TEST, why: "give yourself a ring and put it on", updated: NOW.AddSeconds(-10)) };
+
+        Assert.Equal(AgentState.AwaitingTest, StateClassifier.Classify(claude, null).State);
+        var onTheAstra = claude with { Lane = OpenTask(blockedOn: "agent:astra-login-page", why: "the login page", updated: NOW.AddSeconds(-10)) };
+        Assert.Equal("unread mail from Astra: login-page on login-page, posted 12:01", StateClassifier.Classify(onTheAstra, null).Reason);
+        var asking = claude with { Lane = null, AsksQuestion = true, QuestionAt = NOW, QuestionText = "Gold or silver?" };
+        Assert.Equal(AgentState.NeedsInput, StateClassifier.Classify(asking, null).State);
+    }
+
+    [Fact]
+    public void FinishedWithAPartnersPostUnreadIsNotFinished()
+    {
+        var partner = new BridgePeer("Cache rework", true, "claude:h", Owner: "claude:1:1");
+        var astra = Agent(working: false) with
+        {
+            LastTextAt = NOW,
+            LastText = "Round 4 is done.",
+            Bridges = [CacheBridge(partner) with { UnreadForMeAt = NOW.AddMinutes(-2), UnreadForMeFrom = "Cache rework" }],
+        };
+
+        var verdict = StateClassifier.Classify(astra, null);
+
+        Assert.Equal(AgentState.Paused, verdict.State);
+        Assert.Equal("unread mail from Cache rework on cache-layer, posted 11:58", verdict.Reason);
+    }
+
+    [Fact]
+    public void APartnerThatHasNotReadThePostHoldsTheJobAndTheCardSaysSo()
+    {
+        var astra = new BridgePeer("Astra", true, "codex:t", Owner: "agent:astra-cache-layer", UnreadAt: NOW.AddMinutes(-1));
+        var handed = Agent(working: false) with { LastTextAt = NOW, LastText = "The halves start once you approve the look.", Bridges = [CacheBridge(astra)] };
+
+        var verdict = StateClassifier.Classify(handed, null);
+
+        Assert.Equal(AgentState.Paused, verdict.State);
+        Assert.Equal("waiting on Astra (cache-layer), which has not read your post from 11:59", verdict.Reason);
+        Assert.Equal(AgentState.NeedsInput, StateClassifier.Classify(handed with { Bridges = [CacheBridge(astra with { UnreadAt = null })] }, null).State);
+    }
+
+    [Fact]
+    public void WaitingOnAPartnerThatWaitsOnYouSaysSo()
+    {
+        var astra = new BridgePeer("Astra", true, "codex:t", State: AgentState.NeedsInput);
+        var waiting = Agent(working: false) with { LastTextAt = NOW, RunningCommands = 1, ListeningOn = "cache-layer", Bridges = [CacheBridge(astra, isListening: true)] };
+
+        Assert.Equal("waiting on Astra (cache-layer), which waits on you", StateClassifier.Classify(waiting, null).Reason);
+    }
+
+    [Fact]
+    public void ClassifyAllGivesEachPartnerTheStateItsOwnCardGot()
+    {
+        var claude = Agent(working: false) with { Key = "claude:a", LastTextAt = NOW, RunningCommands = 1, ListeningOn = "cache-layer", Bridges = [CacheBridge(new BridgePeer("Astra", true, "codex:t"), isListening: true)] };
+        var astra = Agent(working: false) with { Key = "codex:t", Kind = AgentKind.Codex, LastTextAt = NOW, PendingQuestion = true, QuestionText = "Which shorts?" };
+
+        var verdicts = StateClassifier.ClassifyAll([claude, astra], _ => null);
+
+        Assert.Equal(AgentState.NeedsInput, verdicts[1].Verdict.State);
+        Assert.Equal("waiting on Astra (cache-layer), which waits on you", verdicts[0].Verdict.Reason);
+        Assert.Equal(AgentState.NeedsInput, verdicts[0].Agent.Bridges[0].Peers[0].State);
+    }
+
+    [Fact]
+    public void AMonitorAloneIsAWaitNotWorkAndNotFinished()
+    {
+        var watching = Agent(working: false) with { LastTextAt = NOW, LastText = "It's built.", RunningMonitors = 1, MonitorDetail = "the packager's upload" };
+
+        var verdict = StateClassifier.Classify(watching, null);
+
+        Assert.Equal(AgentState.Paused, verdict.State);
+        Assert.Equal("waiting on its monitor: the packager's upload", verdict.Reason);
+        Assert.Equal(AgentState.NeedsInput, StateClassifier.Classify(watching with { LastText = "Your call:" }, null).State);
+    }
+
+    [Fact]
+    public void AListenerOnItsOwnInboxIsAWait()
+    {
+        var waiting = Agent(working: false) with { LastTextAt = NOW, RunningCommands = 1, ListeningOn = "work-x" };
+
+        Assert.Equal((AgentState.Paused, "waiting on mail on work-x"), (StateClassifier.Classify(waiting, null).State, StateClassifier.Classify(waiting, null).Reason));
+        Assert.Equal("waiting on its inbox", StateClassifier.Classify(waiting with { ListeningOn = "*" }, null).Reason);
+    }
+
+    [Fact]
+    public void AForegroundWaitOnABridgeIsAWaitOnThePartner()
+    {
+        var astra = new BridgePeer("Astra", true, "codex:t", IsWorking: true);
+        var waiting = Agent() with { IsWaitingOnBridge = true, ListeningOn = "cache-layer", Bridges = [CacheBridge(astra, isListening: true)] };
+
+        var verdict = StateClassifier.Classify(waiting, null);
+
+        Assert.Equal((AgentState.Paused, "waiting on Astra (cache-layer)"), (verdict.State, verdict.Reason));
+        Assert.Equal(AgentState.Working, StateClassifier.Classify(waiting with { IsWaitingOnBridge = false }, null).State);
+    }
+
+    [Fact]
+    public void AQueuedAgentIsOrangeWhateverItsWordsAsk()
+    {
+        var queued = Agent(working: false) with { LastTextAt = NOW, LastText = "Your call:", AsksQuestion = true, QuestionAt = NOW, QuestionText = "Ship it?", RunningCommands = 1, Lane = Lane(queued: "Build") };
+
+        Assert.Equal(AgentState.LaneBlocked, StateClassifier.Classify(queued, null).State);
+    }
+
+    /// <summary>A request with only background work running is a real wait on the user.</summary>
+    [Theory]
+    [InlineData(1, 0, 0)]
+    [InlineData(0, 1, 0)]
+    [InlineData(0, 0, 1)]
+    public void ARequestWithOnlyItsOwnBackgroundWorkRunningStillWaitsOnTheUser(int commands, int subagents, int monitors)
+    {
+        var agent = Agent(working: false) with
+        {
+            LastTextAt = NOW,
+            LastText = "Say \"push\" and I'll submit it.",
+            RunningCommands = commands,
+            RunningMonitors = monitors,
+            Subagents = subagents == 0 ? [] : [new SubagentInfo("s", "Plan", "plan", true, NOW, 0)],
+        };
+
+        Assert.Equal(AgentState.NeedsInput, StateClassifier.Classify(agent, null).State);
+    }
 }
 
 public sealed class ChatLogTests
@@ -544,11 +907,11 @@ public sealed class ChatLogTests
     public void ReceiverRecordsOfOneBroadcastBecomeOneMessageToTheChannel()
     {
         var log = new ChatLog();
-        log.Add(new ChatMessage("1", AT, ChatChannel.Orchestrator, "A", "B", "k:a", "k:b", "search", null, "text"), false);
-        log.Add(new ChatMessage("2", AT.AddSeconds(1), ChatChannel.Orchestrator, "A", "C", "k:a", "k:c", "search", null, "text"), false);
+        log.Add(new ChatMessage("1", AT, ChatChannel.Orchestrator, "A", "B", "k:a", "k:b", "parser", null, "text"), false);
+        log.Add(new ChatMessage("2", AT.AddSeconds(1), ChatChannel.Orchestrator, "A", "C", "k:a", "k:c", "parser", null, "text"), false);
 
         var message = Assert.Single(log.Snapshot());
-        Assert.Equal("#search", message.To);
+        Assert.Equal("#parser", message.To);
     }
 
     [Fact]
@@ -640,11 +1003,11 @@ public sealed class OrchestratorTests
     [Fact]
     public void InboxRowsAreParsedLikeOrchPyWritesThem()
     {
-        var channel = InboxParser.Parse("Message on login-form from LOGIN WITH SSO [claude:45236:1]:\nhello\nworld\n(reply with: orch.cmd msg --to login-form \"...\")");
+        var channel = InboxParser.Parse("Message on parser-pull from PARSER WITH WA [claude:808:1]:\nhello\nworld\n(reply with: orch.cmd msg --to parser-pull \"...\")");
         var direct = InboxParser.Parse("Message from  [codex:5:1]:\nthanks\n(reply with: orch.cmd msg --to codex:5:1 \"...\")");
         var system = InboxParser.Parse("The user took the editor.");
 
-        Assert.Equal((InboxKind.Channel, "LOGIN WITH SSO", "claude:45236:1", "login-form", "hello\nworld"), (channel.Kind, channel.SenderName, channel.SenderOwner, channel.Work, channel.Body));
+        Assert.Equal((InboxKind.Channel, "PARSER WITH WA", "claude:808:1", "parser-pull", "hello\nworld"), (channel.Kind, channel.SenderName, channel.SenderOwner, channel.Work, channel.Body));
         Assert.Equal((InboxKind.Direct, (string?)null, "codex:5:1", "thanks"), (direct.Kind, direct.SenderName, direct.SenderOwner, direct.Body));
         Assert.Equal(InboxKind.System, system.Kind);
     }
@@ -659,12 +1022,12 @@ public sealed class OrchestratorTests
             File.WriteAllText(Path.Combine(dir, "orch-status.json"), """{"lane":{"owner":"claude:1:2","kind":"PIE"},"queue":[{"owner":"claude:3:4","kind":"Build","position":1}]}""");
             var reader = new OrchestratorReader(dir);
             reader.Poll(new ChatLog(), 1, key => key, NOW);
-            var names = new Dictionary<string, string> { ["orch:claude:1:2"] = "spec", ["orch:claude:3:4"] = "searchFIX" };
+            var names = new Dictionary<string, string> { ["orch:claude:1:2"] = "spec", ["orch:claude:3:4"] = "parserFIX" };
 
             var view = reader.View(NOW, key => names.GetValueOrDefault(key, "unnamed"));
 
             Assert.Equal("spec", view?.Lane?.Name);
-            Assert.Equal("searchFIX", Assert.Single(view!.Queue).Name);
+            Assert.Equal("parserFIX", Assert.Single(view!.Queue).Name);
         }
         finally
         {
@@ -696,12 +1059,12 @@ public sealed class OrchestratorTests
             var reader = ReaderOf(dir, """
                 {"lane":{"id":"h","owner":"holder","kind":"PIE","lane":"X"},
                  "grants":[{"id":"h","owner":"holder","kind":"PIE","state":"active","lane":"X"}],
-                 "queue":[{"id":"d","owner":"releaser","kind":"Deploy","lane":"","position":1},
+                 "queue":[{"id":"d","owner":"packager","kind":"Deploy","lane":"","position":1},
                           {"id":"a","owner":"first","kind":"Build","lane":"X","position":1},
                           {"id":"b","owner":"second","kind":"PIE","lane":"X","position":2}]}
                 """);
 
-            Assert.Null(reader.LaneFor("releaser", NOW).QueuedBehindOwner);
+            Assert.Null(reader.LaneFor("packager", NOW).QueuedBehindOwner);
             Assert.Equal("holder", reader.LaneFor("first", NOW).QueuedBehindOwner);
             Assert.Equal("first", reader.LaneFor("second", NOW).QueuedBehindOwner);
         }
@@ -749,8 +1112,9 @@ public sealed class OrchestratorTests
                     CREATE TABLE inbox (id INTEGER, owner TEXT, created REAL, text TEXT);
                     CREATE TABLE grants (id TEXT, owner TEXT, kind TEXT, resources TEXT, purpose TEXT, implicit INTEGER, state TEXT, queued_at REAL, acquired_at REAL, released_at REAL);
                     CREATE TABLE meta (key TEXT, value TEXT);
-                    INSERT INTO tasks VALUES ('old', 'claude:1:1', 'Review pages', 'blocked', '', 'user', {NOW.AddDays(-1).ToUnixTimeSeconds()}, 'which page?');
+                    INSERT INTO tasks VALUES ('old', 'claude:1:1', 'Posing pages', 'blocked', '', 'user', {NOW.AddDays(-1).ToUnixTimeSeconds()}, 'which pose?');
                     INSERT INTO tasks VALUES ('done', 'claude:2:2', 'Closed', 'done', '', '', {NOW.ToUnixTimeSeconds()}, '');
+                    INSERT INTO tasks VALUES ('test', 'claude:3:3', 'Retry logic', 'blocked', '', 'user-test', {NOW.AddDays(-1).ToUnixTimeSeconds()}, 'try the app');
                     """;
                 command.ExecuteNonQuery();
             }
@@ -758,10 +1122,53 @@ public sealed class OrchestratorTests
             var reader = ReaderOf(dir, """{"tasks":[{"id":"other","owner":"claude:9:9","title":"Not mine","state":"in_progress","updated":1}]}""");
 
             var lane = reader.LaneFor("claude:1:1", NOW);
-            Assert.Equal("Review pages", lane.TaskTitle);
+            Assert.Equal("Posing pages", lane.TaskTitle);
             Assert.True(lane.TaskBlockedOnUser);
-            Assert.Equal("which page?", lane.TaskWhy);
+            Assert.Equal("which pose?", lane.TaskWhy);
             Assert.Null(reader.LaneFor("claude:2:2", NOW).TaskTitle);
+            var testing = reader.LaneFor("claude:3:3", NOW);
+            Assert.True(testing.TaskWaitsOnUserTest);
+            Assert.False(testing.TaskBlockedOnUser);
+            Assert.Equal("try the app", testing.TaskWhy);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Fact]
+    public void UnreadMailIsWhatDrainInboxWouldStillDeliver()
+    {
+        var dir = TempDir();
+        try
+        {
+            var created = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = Path.Combine(dir, "orch.db"), Pooling = false }.ToString();
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection(created))
+            {
+                db.Open();
+                using var command = db.CreateCommand();
+                var at = NOW.ToUnixTimeSeconds();
+                command.CommandText = $$"""
+                    CREATE TABLE tasks (id TEXT, owner TEXT, title TEXT, state TEXT, next_step TEXT, blocked_on TEXT, updated REAL, why TEXT);
+                    CREATE TABLE owners (owner TEXT, kind TEXT, pid INTEGER, session_id TEXT, title TEXT, cwd TEXT);
+                    CREATE TABLE inbox (id INTEGER PRIMARY KEY, owner TEXT, created REAL, text TEXT, delivered INTEGER DEFAULT 0);
+                    CREATE TABLE grants (id TEXT, owner TEXT, kind TEXT, resources TEXT, purpose TEXT, implicit INTEGER, state TEXT, queued_at REAL, acquired_at REAL, released_at REAL);
+                    CREATE TABLE meta (key TEXT, value TEXT);
+                    INSERT INTO inbox VALUES (1, 'agent:astra-cache-layer', {{at}}, 'Message on cache-layer from Cache rework [claude:909:1]:' || char(10) || '# round 5', 0);
+                    INSERT INTO inbox VALUES (2, 'agent:astra-cache-layer', {{at}}, 'Message on cache-layer from Cache rework [claude:909:1]:' || char(10) || '# round 4', 1);
+                    INSERT INTO inbox VALUES (3, 'claude:909:1', {{at}}, 'Message on cache-layer from  [agent:astra-cache-layer]:' || char(10) || 'round 5 is ready', 2);
+                    INSERT INTO inbox VALUES (4, 'channel:cache-layer', {{at}}, 'Message on cache-layer from Cache rework [claude:909:1]:' || char(10) || '# the brief', 0);
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            var unread = ReaderOf(dir, "{}").Unread.OrderBy(m => m.Id).ToList();
+
+            Assert.Equal([1L, 3L], unread.Select(m => m.Id));
+            Assert.Equal(("agent:astra-cache-layer", "claude:909:1", "Cache rework", "cache-layer"), (unread[0].Owner, unread[0].SenderOwner, unread[0].SenderName, unread[0].Work));
+            Assert.Equal("agent:astra-cache-layer", unread[1].SenderOwner);
         }
         finally
         {
@@ -903,9 +1310,94 @@ public sealed class LauncherTests
     [InlineData("CLAUDE_CODE_MESSAGING_SOCKET", true)]
     [InlineData("CODEX_THREAD_ID", true)]
     [InlineData("CLAUDE_PID", true)]
+    [InlineData("NO_COLOR", true)]
+    [InlineData("TERM", true)]
+    [InlineData("COLORTERM", true)]
+    [InlineData("GIT_PAGER", true)]
     [InlineData("PATH", false)]
     public void OnlySessionVariablesAreDropped(string name, bool isSession)
     {
         Assert.Equal(isSession, AgentManager.Core.Windows.Launcher.IsSessionVariable(name));
+    }
+}
+
+public sealed class CrashRecoveryTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DamagedOrMissingPrimaryRecoversCategoriesAndKeepsThePreviousGoodCopy(bool missing)
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "state.json");
+            var store = ManagerStore.Load(path);
+            store.Change(data => data.Canvas.Categories.Add(new CanvasCategory { Name = "Frontend" }));
+            store.SaveIfDirty();
+            store.Change(data => data.Settings.SoundOn = false);
+            store.SaveIfDirty();
+            if (missing)
+            {
+                File.Delete(path);
+            }
+            else
+            {
+                File.WriteAllBytes(path, new byte[1024]);
+            }
+
+            var recovered = ManagerStore.Load(path);
+            Assert.Equal("Frontend", recovered.Read(data => Assert.Single(data.Canvas.Categories).Name));
+            recovered.SaveIfDirty();
+            Assert.Equal("Frontend", ManagerStore.Load(path).Read(data => Assert.Single(data.Canvas.Categories).Name));
+            Assert.Equal("Frontend", ManagerStore.Load(path + ".bak").Read(data => Assert.Single(data.Canvas.Categories).Name));
+            if (!missing)
+            {
+                Assert.Equal(new byte[1024], File.ReadAllBytes(Assert.Single(dir.GetFiles("*.damaged-*")).FullName));
+            }
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
+    }
+
+    [Fact]
+    public void NoUsableCopyLeavesTheOriginalAvailableForRecovery()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "state.json");
+            File.WriteAllText(path, "{");
+            var store = ManagerStore.Load(path);
+            store.Change(data => data.Settings.HistoryHours++);
+            store.SaveIfDirty();
+            Assert.Equal("{", File.ReadAllText(path));
+            Assert.Contains("cannot be saved", store.PersistenceWarning);
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
+    }
+
+    [Fact]
+    public void ACompleteInterruptedWriteRecoversEvenBeforeTheFirstInstall()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(dir.FullName, "state.json");
+            File.WriteAllText(path + ".tmp", """{"Settings":{"HistoryHours":42}}""");
+            var recovered = ManagerStore.Load(path);
+            recovered.SaveIfDirty();
+            Assert.Equal(42, ManagerStore.Load(path).Settings.HistoryHours);
+            Assert.False(File.Exists(path + ".tmp"));
+        }
+        finally
+        {
+            dir.Delete(true);
+        }
     }
 }

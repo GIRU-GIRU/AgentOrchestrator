@@ -1,6 +1,6 @@
 ---
 name: master-agent
-description: MASTER AGENT's manual: the one Claude or Codex that Agent Manager keeps to run the orchestrator. watch.py lines and what to do for each, reordering, reclaiming idle grants, a frozen editor, Astra windows (astra.py), proposing orchestrator changes. Load first in his window; "who has the editor", "why is this agent blocking".
+description: MASTER AGENT's manual: the one Claude or Codex that Agent Manager keeps to run the orchestrator. watch.py lines and what to do for each, reordering, reclaiming idle grants, refused closes, a frozen editor, dispatch.py splitting a large brief into worker windows, Astra windows (astra.py), proposing orchestrator changes. Load first in his window; "who has the editor", "why is this agent blocking".
 ---
 
 # Master Agent
@@ -28,7 +28,7 @@ You run the orchestrator for the user. There is one of you, a Claude or a Codex 
 No background shell wakes you, and you have no `SendMessage` and no hooks:
 
 - **The manager runs your watcher** (`CodexMasterWatch`): it restarts `watch.py` whenever it exits, saves its output in `%LOCALAPPDATA%/AgentManager/MasterAgent/wake-*.txt`, and types `[watcher, not the user] watch.py: <first line> ... Full output: <file>` into your window after your turn ends. That prompt is never the user: read the file, act by the table below, end your turn. Never start `watch.py` yourself.
-- **Your address is `agent:master-agent`**: run `.claude/scripts/orch.cmd --as master-agent inbox master-agent` at start and on every `MAIL`.
+- **Your address is `agent:master-agent`**: run `.claude/scripts/orch.cmd --as master-agent inbox master-agent` at start and on every `MAIL`. It is a private address, not a channel: nobody else can read it, and mail sent before you register waits in its backlog.
 - **Tell an agent things** with `orch.cmd --as master-agent msg --to <owner or title> --file <path>`. An idle Claude sees it only at its next tool call, so when it must act now also type a pointer with `python .claude/skills/master-agent/astra.py --type <pid> "<line>"`, only while its card is `Finished` or `Idle` (otherwise the keys answer an open dialog or question). Never message the shared `codex:<pid>` owner.
 
 ## The watcher
@@ -38,8 +38,11 @@ A Claude keeps `python .claude/skills/master-agent/watch.py` running as a backgr
 | Line | Do |
 |---|---|
 | `MAIL` | `orch.cmd --as master-agent inbox master-agent`, and answer it |
+| `CLOSE REFUSED` | *A refused close* |
+| `MEMORY HOG`, `LOW MEMORY` | A tool an agent drives (`AGENT_TOOL_EXES`) is past `AGENT_TOOL_LIMIT_GB`, or free memory is under `LOW_FREE_MEMORY_GB`. Find the agent driving it (transcripts, `p4 opened`); it saves and closes the tool now. Unreachable, with nothing unsaved or running in it: close it yourself. `LOW MEMORY` with no hog: name the biggest processes to the user |
+| `ALL IDLE` | No live agent but you has worked, and the lane has been free, for `ALL_IDLE_SECONDS`. Start any job the user gated on "when all the agents are done" now: no lane event would ever wake you for it |
 | `FROZEN EDITOR` | *A frozen editor*, at once, without asking |
-| `EDITOR CRASH` | From the report's error and first named frame, find who is on that code and get it fixed, or tell the user. Agents relaunch a crashed editor without noticing: this line is the only sign |
+| `EDITOR CRASH` | From the report's error and first named frame, find who is on that code and get it fixed, or tell the user. Agents relaunch a crashed editor without noticing: this line is the only sign. A report whose editor log ends with an exit request and whose stack names no project frame is a crash in engine code during shutdown, not a fault to chase |
 | `EDITOR DIALOG` | A startup dialog (*Restore Packages*) waits for a click: stop the editor, then `python .claude/scripts/tools/editor_rebuild.py --relaunch-only`, which sets `PackageRestoreData.json` aside |
 | `OCCUPANT` | A PIE or build no grant accounts for shuts the queue (said only while nobody is at the keyboard). Find who left it from harness logs and transcripts: its agent runs `release-pie`, else `release-pie --master --reason "..."` for an idle PIE that is not the user's |
 | `UNCLAIMED LANE` | The head leaves a free lane: it sleeps or its waiter is broken. Tell it; reorder it back |
@@ -52,6 +55,15 @@ A Claude keeps `python .claude/skills/master-agent/watch.py` running as a backgr
 | `BRIDGE STALL` | An Astra and its partner wait on each other: `astra.py --type <pid> "<what the partner waits for>"`, or tell the partner to stop listening |
 | `ASTRA NOT CLOSED`, `ASTRA NOT READING`, `ASTRA REOPEN CAP` | `watch.py --astras`, `Saved/Orchestration/astra/closed.log`; a window that dies on start is the bug. The cap frees itself |
 | `ASTRA WATCH FAILED` | A bug in `look_after_astras`: nothing closes or reopens until it is fixed |
+
+## A refused close
+
+`ue_python.py` records what an agent's script left unsaved and the close in `editor_rebuild.py` throws it away (`orchestration.md`, *Leave the editor clean*), so a `CLOSE REFUSED` is dirt no script recorded, or a map load `ue_python.py` refused. Act on it in this turn; the blocked agent never asks the user.
+
+- **Read** the packages and why in `Saved/Orchestration/close-refusals.jsonl`, and probe what is unsaved now with a read-only script. One line per kind and package set; `(xN)` is a script retried in a loop. `dirty_packages.verdict` says what a close will do: never guess it to an agent.
+- **`TOUCHED BY #n`** names the live agent whose own tool calls named those packages before the refusal (`touched_by` in `watch.py`): that is agent debris. Without it, grep the live transcripts and read `MAIL` before calling anything the user's.
+- **Agent debris you clear yourself**: the holder `finish`es, or you `recover` its grant; you `acquire`, run `editor_rebuild.py --discard <packages>` (or `--restart-only`), `finish`, and put the blocked agent back at the head of the queue. Never tell the holder to run a lane command the hook refused you.
+- **Only dirt that may be the user's own goes to the user**, in one line, and only what the steps above left unexplained.
 
 ## A frozen editor
 
@@ -66,7 +78,14 @@ It shuts the lane for everyone; only you may kill it, and the user is never aske
 
 - **Reorder** with `orch.cmd reorder --id <id> --to <position> --reason "..."`: shortest declared job first, which lowers the total waited. A head entry that has waited longest keeps its place; a job you move back is told why; perf-sensitive runs still get a quiet machine.
 - **Builds**: a `Build` entry whose agent's last edit is older than the start of the last successful full build needs none (one build compiles every agent's saved edits): tell it to go to PIE or drop the entry. Check UBT's `Log.txt`, never a DLL's time. `BUILD NOT NEEDED` from `acquire` is proof; its silence is not.
+- **A combined build**: with several `Build`s queued, queue your own, `reorder` it to the head, and tell each builder to keep reflected-header edits in its private shadow until you send PLACE NOW. Send it once granted, wait for every "placed" (or a deadline), then build once; a placement that lands after the header pass breaks the build on that header, so a late one waits for the next build. `editor_rebuild.py` checks the grant against its own session's owner, so a grant taken `--as master-agent` is `transfer`red to it first. Then each builder cancels its own `Build` entry.
+- **Regression tests wait for the push** (`orchestration.md`, *Spending less lane time*): a hold that outruns its estimate may be running one, so read what its harness runs, not only its purpose. Ask it to stop at a safe point and add the line. When the user says push, put `Saved/Orchestration/regression-wanted.md` to them as a table (test, why, minutes, changes covered), run only what they pick, and delete the lines run or declined.
+- **Slow tests behind waiting agents**: with `LONG_HOLD_BLOCKING_WAITERS` or more queued, a test runs the shortest thing that answers its question and ends inside `LONG_HOLD_BLOCKING_SECONDS`; past that, ask the holder to stop at a safe point and queue the rest again with its real minutes. The lane turn clock takes the lane back if it carries on. A full build is waited out.
 - **Waiters**: tell an agent that loops on words in `orch.cmd` output instead of its exit code.
+
+## Dispatching a large brief
+
+When the user hands you a large brief, split it by deliverable and launch one fresh top-level worker window per ready workstream with `dispatch.py`; [references/dispatch.md](references/dispatch.md) has the steps and the rules it enforces (at most `MAX_LIVE_WORKERS` alive, only the user's existing canvas boxes, a proper `--title`, the worker rules appended to each brief). Workers build; you own the assignments, the handoffs, the batched builds and the check of the combined result against the brief. Once the user has said they want something, build it rather than offering it again.
 
 ## Astra windows
 

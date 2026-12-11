@@ -26,12 +26,13 @@ import tokenize
 from collections import Counter, defaultdict
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+MASTER_WATCHER = os.path.normcase(os.path.join(ROOT, '.claude', 'skills', 'master-agent', 'watch.py'))
 JOURNAL = os.path.join(ROOT, 'Saved', 'Orchestration', 'orch-events.log')
 DB = os.path.join(ROOT, 'Saved', 'Orchestration', 'orch.db')
 PROJECTS = os.path.expanduser(os.path.join('~', '.claude', 'projects'))
 SCRATCH_ROOT = os.path.expanduser(os.path.join('~', 'AppData', 'Local', 'Temp', 'claude'))
-SCRIPT_ROOTS = (os.path.join(ROOT, '.claude', 'scripts'), os.path.join(ROOT, 'Tools'), os.path.join(ROOT, 'Saved', 'Orchestration'))
-SCRIPT_ROOT_SKIPS = {'frames', 'review', 'Logs', 'Crashes', '__pycache__', 'clips', 'video', 'videos', 'captures'}
+SCRIPT_ROOTS = (os.path.join(ROOT, '.claude', 'scripts'), os.path.join(ROOT, 'Saved', 'Orchestration'))
+SCRIPT_ROOT_SKIPS = {'Logs', 'Crashes', '__pycache__'}
 LANE_KINDS = ('PIE', 'Build', 'Editor', 'Sync', 'Test')
 LINE = re.compile(r'^(\S+Z) (\S+)\s+(\S+)\s+(.*)$')
 TOOL_USE_ID = re.compile(r'<tool-use-id>(\w+)</tool-use-id>')
@@ -79,8 +80,7 @@ HEADLESS_ARGS = re.compile(r'(?<![\w-])-(?:game|server)\b|RunTests|-ExecCmds=Aut
 COMPILE_ONLY_ARGS = re.compile(r'-singlefile|UnrealHeaderTool|-Mode=', re.I)
 LOOP = re.compile(r'\bfor \S+ in\b|\buntil\b|\bwhile\b')
 QUIT_CALL = re.compile(r'CloseMainWindow\(|\.WaitForExit\(')
-PROCESS_CHECK = re.compile(r'\btasklist\b|\bGet-Process\b|\bGet-CimInstance\b', re.I)
-EDITOR_PROCESS = re.compile(r'UnrealEditor|Get-Process -Id', re.I)
+EDITOR_PROCESS = re.compile(r'\bUnrealEditor(?:\.exe)?(?![\w.-])', re.I)
 WAITS_ON_RESULT = re.compile(r'\[ -[fse] |\btest -[fse]\b|Test-Path|grep -q|Select-String|\.json|\.log\b|\.output|\.done\b|result|HOLD DONE', re.I)
 PY_BUILD_TOOL = re.compile(r'Build\.bat|UnrealBuildTool')
 PY_HARNESS = re.compile(r'ue_python|remote_execution|\bue\(|\beditor_up\b|\bharness\(')
@@ -363,8 +363,6 @@ def command_facts(text, cwd, session, depth):
 	if facts['launch'] and HEADLESS_ARGS.search(stripped):
 		facts['headless'] += facts['launch']
 		facts['launch'] = 0
-	if facts['sleep'] and PROCESS_CHECK.search(stripped) and EDITOR_PROCESS.search(stripped):
-		facts['process_wait'] += 1
 	if facts['sleep'] and WAITS_ON_RESULT.search(stripped):
 		facts['result_wait'] += 1
 	if facts['harness'] and LOOP.search(stripped):
@@ -400,6 +398,8 @@ def note_statement(statement, variables, cwd, session, written, facts, depth):
 	words = [expand(w, variables) for w in words]
 	if ' ' in words[0] and not os.path.exists(native_path(words[0])):
 		words = split_words(words[0]) + words[1:]
+	if not words:
+		return cwd
 	program = base_name(words[0]).lower()
 	args = words[1:]
 	if program in ('cd', 'set-location', 'pushd', 'sl') and args:
@@ -426,6 +426,10 @@ def note_statement(statement, variables, cwd, session, written, facts, depth):
 		note_script(words[0], cwd, session, written, facts, depth)
 	elif program in ('sleep', 'start-sleep'):
 		facts['sleep'] += 1
+	elif program in ('tasklist', 'tasklist.exe', 'get-process', 'get-ciminstance'):
+		facts['process_check'] += 1
+		if EDITOR_PROCESS.search(joined):
+			facts['editor_check'] += 1
 	elif program in ('p4', 'p4.exe'):
 		facts['p4'] += 1
 	elif program in ('curl', 'curl.exe') and '127.0.0.1:8000' in joined:
@@ -460,6 +464,13 @@ def note_python(args, cwd, session, written, facts, depth):
 		if not word.lower().endswith(SCRIPT_SUFFIXES):
 			return
 		name = base_name(word).lower()
+		if name == 'watch.py':
+			path = os.path.abspath(os.path.join(cwd or ROOT, native_path(word)))
+			if os.path.normcase(path) == MASTER_WATCHER:
+				# The master's watcher outlives individual holds. --astras only prints a status report.
+				if '--astras' not in args[i + 1:]:
+					facts['observer'] += 1
+				return
 		if name == 'ue_python.py':
 			facts['harness'] += 1
 			facts['scripts'] += 1
@@ -506,7 +517,7 @@ def category_of(facts, with_build=True):
 		return 'full build'
 	if facts['harness_run']:
 		return 'harness'
-	if facts['quit'] or facts['launch'] or facts['process_wait']:
+	if facts['quit'] or facts['launch'] or (facts['sleep'] and facts['editor_check']):
 		return 'editor restart'
 	if facts['headless']:
 		return 'headless test'
@@ -514,7 +525,7 @@ def category_of(facts, with_build=True):
 		return 'harness'
 	if facts['compile']:
 		return 'compile check'
-	if facts['sleep']:
+	if facts['sleep'] or facts['observer']:
 		return 'waiting / polling'
 	if facts['orch']:
 		return 'orchestrator'
@@ -705,7 +716,8 @@ def settle_calls(calls, inside, seen_seconds):
 		c['scripts'] = c['facts']['scripts']
 		c['poll'] = bool(c['facts']['poll'])
 		f = c['facts']
-		only_watches_a_process = f['process_wait'] and not (f['quit'] or f['launch'] or f['harness_run'] or f['build'])
+		watches = f['observer'] or (f['sleep'] and f['process_check'])
+		only_watches_a_process = watches and c['category'] in ('editor restart', 'waiting / polling') and not (f['quit'] or f['launch'])
 		is_bystander = c['background'] and (c['category'] == 'shell' or only_watches_a_process)
 		c['spans'] = [] if is_bystander else [(c['start'], c['end'], c['category'])]
 		direct = command_facts(HEREDOC.sub(' ', str(c['input'].get('command', ''))), c['cwd'] or ROOT, c['session'], SCRIPT_MAX_DEPTH) if c['tool'] in COMMAND_TOOLS else Counter()

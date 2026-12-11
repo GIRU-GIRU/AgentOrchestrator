@@ -8,5 +8,5 @@ means the run is over. Read `result` and `failures`, then look at panel.png and 
 """
 import unreal
 
-unreal.SystemLibrary.execute_console_command(None, 'Orch.SelfTest')
-print('Orch.SelfTest started')
+unreal.SystemLibrary.execute_console_command(None, 'AgentOrchestrator.SelfTest')
+print('AgentOrchestrator.SelfTest started')

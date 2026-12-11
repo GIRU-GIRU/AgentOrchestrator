@@ -34,11 +34,25 @@ public sealed record ToolCall(string Id, string Name, string Detail, Activity Ac
     public bool IsRunning => End is null;
 }
 
-public sealed record PromptLine(DateTimeOffset At, string Text);
+/// <summary><paramref name="Number"/> counts the session's prompts from 1: messages queued during a turn share one timestamp, so it is what a card keys a prompt on.</summary>
+public sealed record PromptLine(DateTimeOffset At, string Text, int Number);
 
-public sealed record BridgePeer(string Name, bool IsAlive, string? Key = null);
+/// <summary>
+/// <paramref name="IsWorking"/>: its turn or a subagent runs, so the job handed to it is in its hands; a peer that only listens on the
+/// channel, in the background or in a foreground <c>inbox --wait</c> that is all its turn is doing, is waiting, not working.
+/// <paramref name="UnreadAt"/>: the newest post of this card's on the channel the peer has not read (<c>inbox.delivered</c> is not 1),
+/// so the job is in its hands even with its turn over. <paramref name="State"/> is the peer's own card
+/// state from the first classification pass (<see cref="StateClassifier.ClassifyAll"/>), null until then.
+/// </summary>
+public sealed record BridgePeer(string Name, bool IsAlive, string? Key = null, bool IsWorking = false, string? Owner = null, DateTimeOffset? UnreadAt = null, AgentState? State = null);
 
-/// <summary>An AI-bridge channel (orchestrator <c>msg --to &lt;work&gt;</c> / <c>inbox &lt;work&gt;</c>) an agent is on.</summary>
+/// <summary>
+/// An AI-bridge channel (orchestrator <c>msg --to &lt;work&gt;</c> / <c>inbox &lt;work&gt;</c>) an agent is on. <paramref name="UnreadForMeAt"/>
+/// and <paramref name="UnreadForMeFrom"/>: the newest post on the channel to this card that it has not read, and who sent it.
+/// <paramref name="WorksForPartner"/>: this card is the Astra the channel's job was handed to (<c>agent:astra-&lt;channel&gt;</c>), so its
+/// partner briefed it and speaks for the user. <paramref name="PartnerPostAt"/> and <paramref name="PartnerPostFrom"/>: the newest post on
+/// the channel from another member, read or not, which answers a wait this card filed on someone else before it.
+/// </summary>
 public sealed record BridgeInfo(
     string Channel,
     IReadOnlyList<BridgePeer> Peers,
@@ -46,12 +60,27 @@ public sealed record BridgeInfo(
     DateTimeOffset? LastAt,
     string? LastFrom,
     bool IsListening,
-    string? LastFromKey = null);
+    string? LastFromKey = null,
+    DateTimeOffset? UnreadForMeAt = null,
+    string? UnreadForMeFrom = null,
+    bool WorksForPartner = false,
+    DateTimeOffset? PartnerPostAt = null,
+    string? PartnerPostFrom = null);
 
 /// <summary>A trace on the grid between two cards on one bridge channel. <see cref="From"/> is the end that spoke last, so the pulse runs the way the words went.</summary>
 public sealed record BridgeLink(string Channel, string From, string To, bool IsActive);
 
-public sealed record SubagentInfo(string Id, string Type, string Description, bool IsRunning, DateTimeOffset? LastActivity, long Tokens);
+/// <summary>One subagent of a card. <see cref="Doing"/> is the tool call it has open, <see cref="LastText"/> what it last said.</summary>
+public sealed record SubagentInfo(
+    string Id,
+    string Type,
+    string Description,
+    bool IsRunning,
+    DateTimeOffset? LastActivity,
+    long Tokens,
+    DateTimeOffset? StartedAt = null,
+    string? LastText = null,
+    string? Doing = null);
 
 public sealed record LaneInfo(
     string Owner,
@@ -75,7 +104,12 @@ public sealed record LaneInfo(
     string? TaskWhy = null,
     DateTimeOffset? TaskUpdatedAt = null)
 {
+    /// <summary>What <c>orch.cmd task test</c> writes as a task's <c>blocked_on</c>: the agent's work waits on the user trying it.</summary>
+    public const string USER_TEST = "user-test";
+
     public bool IsStuck => QueuedKind is not null || Paused;
+
+    public bool TaskWaitsOnUserTest => TaskBlockedOn == USER_TEST;
 }
 
 public sealed record ChatMessage(
@@ -91,7 +125,8 @@ public sealed record ChatMessage(
     string Text,
     int Recipients = 1);
 
-public sealed record LaneEntry(string Owner, string Name, string Kind, string Purpose, DateTimeOffset Since, int Position);
+/// <param name="Activity">What the holder is doing in the feed's words (<c>grant_activity</c> in orch.py: "building", "syncing from p4", ...).</param>
+public sealed record LaneEntry(string Owner, string Name, string Kind, string Purpose, DateTimeOffset Since, int Position, string Activity = "");
 
 public sealed record OrchestratorView(
     string StateDir,
@@ -106,7 +141,8 @@ public sealed record OrchestratorView(
     double BusySecondsToday,
     double ElapsedSecondsToday,
     int GrantsToday,
-    int BuildsToday)
+    int BuildsToday,
+    IReadOnlyList<int> EditorPids)
 {
     /// <summary>The daemon rewrites the feed every 10 seconds, so a dead one leaves a feed that goes on saying it is alive.</summary>
     private static readonly TimeSpan DAEMON_SILENT_AFTER = TimeSpan.FromSeconds(60);
@@ -124,7 +160,8 @@ public sealed record HubSnapshot(
     IReadOnlyList<ChatMessage> Chat,
     IReadOnlyList<OrchestratorView> Orchestrators,
     string? Error,
-    StatsPeriod? Stats = null)
+    StatsPeriod? Stats = null,
+    IReadOnlyList<Orchestration.LaneProgress>? Progress = null)
 {
     public static readonly HubSnapshot Loading = new(DateTimeOffset.Now, true, [], [], [], null);
 }

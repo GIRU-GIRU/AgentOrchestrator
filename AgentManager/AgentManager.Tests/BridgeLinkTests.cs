@@ -32,34 +32,46 @@ public sealed class BridgeLinkTests
         return new BridgeInfo(channel, peerList, 3, NOW - (lastAgo ?? QUIET), from, false, from);
     }
 
+    /// <summary>Member lists in the shape orch.db keeps them: a mailbox is the channel named after one member's own address.</summary>
+    [Fact]
+    public void AMailboxIsNotABridge()
+    {
+        Assert.Equal("agent:master-agent", BridgeRules.MailboxOwner("master-agent", ["agent:master-agent", "claude:101:6000000000000101", "claude:202:6000000000000202", "agent:astra-report-pdf"]));
+        Assert.Equal("agent:work-1234abcd-search-ui", BridgeRules.MailboxOwner("work-1234abcd-search-ui", ["agent:work-1234abcd-search-ui", "claude:303:6000000000000303"]));
+        Assert.Equal("claude:202:6000000000000202", BridgeRules.MailboxOwner("claude:202:6000000000000202", ["claude:202:6000000000000202"]));
+        Assert.Null(BridgeRules.MailboxOwner("theme-colors", ["claude:404:6000000000000404", "agent:astra-theme-colors"]));
+        Assert.Null(BridgeRules.MailboxOwner("astra-login-flow", ["claude:505:6000000000000505", "agent:astra-astra-login-flow"]));
+        Assert.Null(BridgeRules.MailboxOwner("render-tests", ["agent:master-agent", "agent:astra-render-tests"]));
+    }
+
     /// <summary>The real shape: Astra's card is named after the channel and its partner's row calls it "Astra", so the names never match.</summary>
     [Fact]
     public void CardsPairByChannelNotByName()
     {
-        var claude = Card("claude:search", bridges: new BridgeInfo("search-index", [new BridgePeer("Astra", true)], 37, NOW - QUIET, "Astra", false)) with { Name = "Search index rebuild" };
-        var astra = Card("codex:thread", bridges: new BridgeInfo("search-index", [new BridgePeer("Search index rebuild", true)], 37, NOW - QUIET, "Astra", false)) with { Name = "Astra: search-index" };
+        var claude = Card("claude:parser", bridges: new BridgeInfo("parser-rewrite", [new BridgePeer("Astra", true)], 37, NOW - QUIET, "Astra", false)) with { Name = "Parser rewrite for the query language" };
+        var astra = Card("codex:thread", bridges: new BridgeInfo("parser-rewrite", [new BridgePeer("Parser rewrite for the query language", true)], 37, NOW - QUIET, "Astra", false)) with { Name = "Astra: parser-rewrite" };
 
         var link = Assert.Single(BridgeRules.Links([claude, astra], NOW));
 
-        Assert.Equal("search-index", link.Channel);
-        Assert.Equal(["claude:search", "codex:thread"], new[] { link.From, link.To }.Order(StringComparer.Ordinal));
+        Assert.Equal("parser-rewrite", link.Channel);
+        Assert.Equal(["claude:parser", "codex:thread"], new[] { link.From, link.To }.Order(StringComparer.Ordinal));
     }
 
     [Fact]
     public void APeerWithNoRowOfItsOwnStillGetsTheTrace()
     {
-        var claude = Card("claude:a", bridges: Row("test-suite", peers: "codex:b"));
+        var claude = Card("claude:a", bridges: Row("test-docs", peers: "codex:b"));
         var codex = Card("codex:b");
 
         var link = Assert.Single(BridgeRules.Links([claude, codex], NOW));
 
-        Assert.Equal("test-suite", link.Channel);
+        Assert.Equal("test-docs", link.Channel);
     }
 
     [Fact]
     public void APartnerNotOnTheGridMakesNoTrace()
     {
-        var claude = Card("claude:a", bridges: Row("test-suite", peers: "codex:b"));
+        var claude = Card("claude:a", bridges: Row("test-docs", peers: "codex:b"));
 
         Assert.Empty(BridgeRules.Links([claude], NOW));
     }
@@ -67,9 +79,9 @@ public sealed class BridgeLinkTests
     [Fact]
     public void AClosedCardMakesNoTrace()
     {
-        var claude = Card("claude:a", bridges: Row("test-suite", peers: "codex:b"));
-        var closed = Card("codex:b", AgentState.Closed, alive: false, Row("test-suite", peers: "claude:a"));
-        var gonePeer = Card("claude:a", bridges: new BridgeInfo("test-suite", [new BridgePeer("b", false, "codex:b")], 3, NOW, null, false));
+        var claude = Card("claude:a", bridges: Row("test-docs", peers: "codex:b"));
+        var closed = Card("codex:b", AgentState.Closed, alive: false, Row("test-docs", peers: "claude:a"));
+        var gonePeer = Card("claude:a", bridges: new BridgeInfo("test-docs", [new BridgePeer("b", false, "codex:b")], 3, NOW, null, false));
 
         Assert.Empty(BridgeRules.Links([claude, closed], NOW));
         Assert.Empty(BridgeRules.Links([gonePeer, Card("codex:b")], NOW));
@@ -84,20 +96,20 @@ public sealed class BridgeLinkTests
     [Fact]
     public void OneAgentOnTwoChannelsHasTwoTraces()
     {
-        var hub = Card("claude:a", bridges: [Row("api-docs", peers: "codex:b"), Row("test-suite", peers: "codex:c")]);
+        var hub = Card("claude:a", bridges: [Row("login-flow", peers: "codex:b"), Row("test-docs", peers: "codex:c")]);
         var links = BridgeRules.Links([hub, Card("codex:b"), Card("codex:c")], NOW);
 
-        Assert.Equal(["api-docs", "test-suite"], links.Select(l => l.Channel).ToArray());
+        Assert.Equal(["login-flow", "test-docs"], links.Select(l => l.Channel).ToArray());
         Assert.All(links, link => Assert.Contains("claude:a", new[] { link.From, link.To }));
     }
 
     [Fact]
     public void TwoPairsOnOneChannelNameTheirOwnEnds()
     {
-        var a = Card("claude:a", bridges: Row("test-suite", peers: "codex:b"));
-        var b = Card("codex:b", bridges: Row("test-suite", peers: "claude:a"));
-        var c = Card("claude:c", bridges: Row("api-docs", peers: "codex:d"));
-        var d = Card("codex:d", bridges: Row("api-docs", peers: "claude:c"));
+        var a = Card("claude:a", bridges: Row("test-docs", peers: "codex:b"));
+        var b = Card("codex:b", bridges: Row("test-docs", peers: "claude:a"));
+        var c = Card("claude:c", bridges: Row("login-flow", peers: "codex:d"));
+        var d = Card("codex:d", bridges: Row("login-flow", peers: "claude:c"));
 
         var links = BridgeRules.Links([a, c, b, d], NOW);
 
@@ -109,7 +121,7 @@ public sealed class BridgeLinkTests
     [Fact]
     public void ThreeCardsOnAChannelAreAChainInGridOrder()
     {
-        var first = Card("claude:a", bridges: Row("test-suite", peers: ["claude:b", "codex:c"]));
+        var first = Card("claude:a", bridges: Row("test-docs", peers: ["claude:b", "codex:c"]));
         var links = BridgeRules.Links([first, Card("claude:b"), Card("codex:c")], NOW);
 
         Assert.Equal(2, links.Count);
@@ -120,8 +132,8 @@ public sealed class BridgeLinkTests
     [Fact]
     public void ThePulseRunsFromWhoeverSpokeLast()
     {
-        var claude = Card("claude:a", bridges: Row("test-suite", from: "codex:b", peers: "codex:b"));
-        var codex = Card("codex:b", bridges: Row("test-suite", from: "codex:b", peers: "claude:a"));
+        var claude = Card("claude:a", bridges: Row("test-docs", from: "codex:b", peers: "codex:b"));
+        var codex = Card("codex:b", bridges: Row("test-docs", from: "codex:b", peers: "claude:a"));
 
         var link = Assert.Single(BridgeRules.Links([claude, codex], NOW));
 
@@ -132,8 +144,8 @@ public sealed class BridgeLinkTests
     [Fact]
     public void AMessageInTheLastCoupleOfMinutesIsActiveAndThenItGoesQuiet()
     {
-        var justMoved = Card("claude:a", bridges: Row("test-suite", BridgeRules.MOVING_AFTER - TimeSpan.FromSeconds(1), peers: "codex:b"));
-        var wentQuiet = Card("claude:a", bridges: Row("test-suite", BridgeRules.MOVING_AFTER, peers: "codex:b"));
+        var justMoved = Card("claude:a", bridges: Row("test-docs", BridgeRules.MOVING_AFTER - TimeSpan.FromSeconds(1), peers: "codex:b"));
+        var wentQuiet = Card("claude:a", bridges: Row("test-docs", BridgeRules.MOVING_AFTER, peers: "codex:b"));
 
         Assert.True(BridgeRules.Links([justMoved, Card("codex:b")], NOW).Single().IsActive);
         Assert.False(BridgeRules.Links([wentQuiet, Card("codex:b")], NOW).Single().IsActive);
@@ -149,7 +161,7 @@ public sealed class BridgeLinkTests
     [InlineData(AgentState.Paused, false)]
     public void EitherSideWorkingKeepsItActive(AgentState partnerState, bool isActive)
     {
-        var claude = Card("claude:a", bridges: Row("test-suite", peers: "codex:b"));
+        var claude = Card("claude:a", bridges: Row("test-docs", peers: "codex:b"));
         var partner = Card("codex:b", partnerState) with { IsWorking = true };
 
         Assert.Equal(isActive, BridgeRules.Links([claude, partner], NOW).Single().IsActive);
@@ -158,8 +170,8 @@ public sealed class BridgeLinkTests
     [Fact]
     public void TwoAgentsOnlyWaitingOnEachOtherAreAQuietBridge()
     {
-        var foreground = Card("claude:a", AgentState.Working, true, Row("test-suite", peers: "codex:b")) with { IsWorking = true, IsWaitingOnBridge = true, ListeningOn = "test-suite" };
-        var background = Card("codex:b", AgentState.Working, true, Row("test-suite", peers: "claude:a")) with { RunningCommands = 1, ListeningOn = "test-suite" };
+        var foreground = Card("claude:a", AgentState.Working, true, Row("test-docs", peers: "codex:b")) with { IsWorking = true, IsWaitingOnBridge = true, ListeningOn = "test-docs" };
+        var background = Card("codex:b", AgentState.Working, true, Row("test-docs", peers: "claude:a")) with { RunningCommands = 1, ListeningOn = "test-docs" };
 
         Assert.False(BridgeRules.Links([foreground, background], NOW).Single().IsActive);
     }
@@ -167,19 +179,19 @@ public sealed class BridgeLinkTests
     [Fact]
     public void AnAgentDoingOtherWorkBesideItsWaitIsActive()
     {
-        var waiting = Card("claude:a", AgentState.Working, true, Row("test-suite", peers: "codex:b")) with { IsWorking = true, ListeningOn = "test-suite" };
-        var withABuild = Card("claude:a", AgentState.Working, true, Row("test-suite", peers: "codex:b")) with { RunningCommands = 2, ListeningOn = "test-suite" };
+        var waiting = Card("claude:a", AgentState.Working, true, Row("test-docs", peers: "codex:b")) with { IsWorking = true, ListeningOn = "test-docs" };
+        var withABuild = Card("claude:a", AgentState.Working, true, Row("test-docs", peers: "codex:b")) with { RunningCommands = 2, ListeningOn = "test-docs" };
 
         Assert.True(BridgeRules.Links([waiting, Card("codex:b")], NOW).Single().IsActive);
         Assert.True(BridgeRules.Links([withABuild, Card("codex:b")], NOW).Single().IsActive);
     }
 
-    /// <summary>A real case: holding PIE, its own tool call a wait on the inbox, and a subagent doing the actual work.</summary>
+    /// <summary>The live case: holding PIE, its own tool call a wait on the inbox, and a subagent doing the actual work.</summary>
     [Fact]
     public void ASubagentWorkingBehindAWaitIsActive()
     {
         var subagent = new SubagentInfo("s", "general-purpose", "film the take", true, NOW, 0);
-        var waiting = Card("claude:a", AgentState.UsingEditor, true, Row("test-suite", peers: "codex:b")) with { IsWorking = true, IsWaitingOnBridge = true, ListeningOn = BridgeRules.ANY_CHANNEL, Subagents = [subagent] };
+        var waiting = Card("claude:a", AgentState.UsingEditor, true, Row("test-docs", peers: "codex:b")) with { IsWorking = true, IsWaitingOnBridge = true, ListeningOn = BridgeRules.ANY_CHANNEL, Subagents = [subagent] };
 
         Assert.True(BridgeRules.Links([waiting, Card("codex:b")], NOW).Single().IsActive);
     }
@@ -189,8 +201,8 @@ public sealed class BridgeLinkTests
     {
         var tracker = new SessionTracker();
         var at = NOW;
-        tracker.ToolStart(at, "wait", "Bash", "orch.cmd inbox test-suite --wait 540", Activity.Tools);
-        tracker.Listen("wait", "test-suite");
+        tracker.ToolStart(at, "wait", "Bash", "orch.cmd inbox test-docs --wait 540", Activity.Tools);
+        tracker.Listen("wait", "test-docs");
 
         Assert.True(tracker.IsWaitingOnBridge);
 

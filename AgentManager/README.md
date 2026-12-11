@@ -1,6 +1,6 @@
 # Agent Manager
 
-One window that shows every coding agent on this machine, Claude Code (CLI, desktop app, IDE extensions) and Codex, as cards on a canvas you arrange yourself, with what the agents say to each other, who holds or waits for an Agent Orchestrator lane, and the MASTER AGENT, the one agent you talk to about the others. WPF hosting Blazor, .NET 10, Windows only.
+One window that shows every coding agent on this machine, Claude Code (CLI, desktop app, IDE extensions), Codex and Neon (Google's Antigravity CLI, `agy`), as cards on a canvas you arrange yourself, with what the agents say to each other, who holds or waits for an Agent Orchestrator lane, and the MASTER AGENT, the one agent you talk to about the others. WPF hosting Blazor, .NET 10, Windows only.
 
 It only reads the agents' files and the orchestrator's, and writes only its own data folder. Changing its code: the `agent-manager` skill (`.claude/skills/agent-manager/SKILL.md`).
 
@@ -24,9 +24,10 @@ Warnings are errors. `publish.cmd` publishes a Release build to `Publish/`; clos
 | blue | building | working, and the current tool is a build |
 | purple | editor | it holds the orchestrator's editor lane (even after its turn) or is calling the editor |
 | red | needs you | a dialog, a question or a request for your next step in its last message, a task blocked on you, or a local server left up for you, whatever runs in the background |
+| turquoise | waiting on you to test | it wants you to try its work (`orch.cmd task test`) |
 | yellow | asked | it asked you something and keeps working |
 | orange | queued | waiting for a lane (the card names who is ahead), or paused by your hold |
-| none, ⏸ | paused | turn over, its recent orchestrator task still open |
+| none, ⏸ | paused | turn over, but it's waiting on another agent, its own background work, unread mail or an open orchestrator task |
 | none, ✓ | finished | turn over, nothing asked, no recent task open |
 | none | idle | never prompted, or marked read |
 | red ✕ | closed | its window is gone; right-click to resume it or clear it |
@@ -40,12 +41,33 @@ MASTER AGENT's card adds an electric border and a chip to his state. A card is t
 - **Chat (c).** Every message agents send each other, once: Claude `SendMessage`, subagent hand-backs, Codex agent calls, the orchestrator inbox. Hover a name for the first prompts of that session.
 - **Bridges.** An agent on a bridge channel shows one line on its card's bottom border (`⇄ Astra · api-docs · 3 msgs · 2m ago`), and two cards on one channel are joined by a trace, while another agent is on the channel and it is in use.
 - **Send (a)** types a message into each chosen agent's own console as your prompt, skipping agents with a dialog open; a Claude with no console gets it through the orchestrator inbox. **Rename (F2)** types `/rename <name>` the same way, setting a Claude draft aside first and refusing over a Codex draft.
-- **Close window** (the last, red menu item; a second click confirms on a running agent) closes the agent's window and the card with it; double-click a finished card for an ✕ that does the same; Ctrl+click closes a finished agent or clears a closed card. **Ctrl+Z** undoes the newest removal in this run, further back with each press: a card taken off the canvas returns to its place, a deleted category box returns whole. It never starts anything.
+- **Close window** (the last, red menu item; a second click confirms on a running agent) closes the agent's window and the card with it; double-click a finished card for an ✕ that does the same; Ctrl+click closes a finished agent or clears a closed card.
+- **Selecting several cards.** Shift+drag or Shift+click picks cards, Esc or a click on empty canvas clears it. Drag one to move them all, Del or right click → *Close N windows* closes them (it asks first). MASTER AGENT is never closed this way.
+- **Ctrl+Z** undoes your last canvas edit (a move, a box change, a pin, a hidden card, a closed agent comes back as a closed card), Ctrl+Y redoes it. It never starts or closes an agent.
 - **Restore.** The first time it opens after a restart or sign-out, it offers the agent windows of the last Windows session, each resumed in its own terminal.
 - **MASTER AGENT** is started by the manager in the orchestrator's project. Closing his window removes him, across restarts of the manager, until *New MASTER AGENT*; a PC restart resumes him. There is one at a time. Pinned, he is docked top left, clear of pan and zoom. His job is the `master-agent` skill.
+- **Builds and the editor.** A bar under the header shows any running build's progress, and BUILD FAILED with the first error. The editor button opens the project's editor through the orchestrator, or says who has the lane.
+- **Skins.** The *skin* button changes the look. Medieval Retro is the default, Standard is the old plain look. Card colours stay the same in both.
 - **Stats** count from the last reset (the `stats` button keeps past stretches). **Notes (t)** are `.md` files with snapshots and a trash. **Sounds** (♪) play when an agent starts waiting on you or finishes.
 
-Keys: arrows select, Enter raises, `z` details, `m` mark read, `F2` rename, `r` resume, `p` pin, Del hide, Ctrl+Z undo a removal, `a` send, `c` chat, `t` notes, `/` filter, Space fit, Esc close panels.
+Keys: arrows select, Enter raises, `z` details, `m` mark read, `F2` rename, `r` resume a closed one, `p` pin, Del hide or close (with cards selected, close them), Shift+drag or Shift+click select several, Ctrl+Z undo a canvas edit, Ctrl+Y or Ctrl+Shift+Z redo it, `a` send to agents, `c` chat, `t` notes, `s` SFX recorder, `/` filter, Space fit, Esc close panels.
+
+## SFX recorder
+
+`s` opens a recorder for making sound effects with your own voice. Pick the mic, press `r` (or ● rec), make your sounds with a gap between them and press `r` again. The take gets split into clips at the gaps. Keep the meter under -6 dB, CLIP means it distorted.
+
+Then type how it should sound ("raspy and evil", "ghostly") and its agent turns the effect knobs and plays the result. It's Claude Code running headless with `AgentManager.App/SfxAgent/sfx-agent-skill.md`. It can't hear, so it gets told each clip's pitch, length and levels. Every change is a version you can go back to, ▲ and ▼ rate them, and it remembers what you like.
+
+Space plays a clip, `o` plays it raw, `l` loops, `1`-`9` pick a clip, drag a clip's edge to crop it. Export writes `name_NN.wav` (mono 48 kHz 24-bit), and `×N each` makes pitch variations. You can also just ask it ("export it as zombie groan, 3 of each", "put it in the game as the golem's swing grunt"). For the second one it starts a Claude in your project with a brief to wire it in, it doesn't submit anything.
+
+Your other agents can export takes through the `sfx` MCP server. Publish it with `publish-sfx-mcp.cmd` and add it for yourself (user scope, not a project's `.mcp.json`):
+
+```
+claude mcp add --scope user sfx -- "<repo>\AgentManager\SfxMcp\publish\sfx-mcp.exe"
+codex mcp add sfx -- "<repo>\AgentManager\SfxMcp\publish\sfx-mcp.exe"
+```
+
+Republish it only when no agent is using it, a running agent keeps the exe open.
 
 ## Where the data comes from
 
@@ -54,8 +76,11 @@ Keys: arrows select, Enter raises, `z` details, `m` mark read, `F2` rename, `r` 
 | `~/.claude/sessions/<pid>.json` | running Claude sessions: name, busy / idle / waiting, folder |
 | `~/.claude/projects/<project>/<session>.jsonl`, `<session>/subagents/` | what a Claude session did, sent and received |
 | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`, `~/.codex/session_index.jsonl` | Codex threads, timings, questions, agent calls, names |
+| `~/.gemini/antigravity-cli/` (`ANTIGRAVITY_APP_DATA_DIR` moves it): `brain/<id>/.system_generated/logs/transcript.jsonl`, `history.jsonl`, `annotations/<id>.pbtxt`, `presence/` | Neon conversations: prompts, steps, tools, tokens, questions and approvals, subagent messages; the folder each started in; a `/rename` name; which `agy` window shows one. Read only for now, no Send or Rename |
 | Codex processes and consoles | which window shows which thread (inferred: Codex's daemon holds every thread) |
 | `<project>/Saved/Orchestration/orch-status.json`, `orch.db` (read-only) | lane, queue, hold, tasks, bridge channels, inbox, grant history |
+| the microphone you pick (only while the SFX recorder is open) | the recorder's takes |
+| `recordings/` in the data folder (written) | the recorder's takes (with a trash), characters and folders, exports, briefs and the conversation with its agent |
 | `state.json` (written) | read marks, hidden cards, pins, numbers, canvas, settings, the Master Agent, the restore list, stats |
 
 `CLAUDE_CONFIG_DIR` and `CODEX_HOME` move the Claude and Codex folders, as for the CLIs. An orchestrator is found from any agent's folder (`Saved/Orchestration` up its parents), `ORCH_STATE`, or `OrchestratorDirs` in `state.json`. `AGENTMANAGER_DATA` moves the data folder from `%LOCALAPPDATA%/AgentManager`. A `--screenshot` run never starts a Master Agent, nor does a run on another data folder unless `AGENTMANAGER_MASTER_AGENT=1`.

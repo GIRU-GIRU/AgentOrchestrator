@@ -1,0 +1,1034 @@
+/* Medieval Retro skin. Every rule sits under html[data-skin="medieval-retro"], set by fx.setSkin, so the
+   default look is untouched by construction; rules for skin-only markup (.mr-*) need no scope because only this skin
+   renders it.
+
+   Every colour is sampled from a Claude Code window running the two mods in ClaudeMods/ (the banner and the sword
+   line): ground #0c0c0c, tab bar #333333, text #cccccc / #f2f2f2 / #999999, rule #888888, gold
+   #bb9944 and #775522, iron #888899 / #bbbbcc / #444455, helmet steel #a7aeb8 / #858c96 / #6f7680, horn #8c5a2b /
+   #b8844c / #dcc29a, red #ff6b80, amber #ffc107. Shades between them are mixes of those, never new hues;
+   the base variables are written as hex because the SFX recorder's canvas reads them (sfx.js readColours).
+
+   One colour, one meaning still holds: a state keeps its colour (red and yellow take the sampled red and amber, the
+   rest keep the default hues), and gold is page chrome (--accent), never a state. */
+
+@font-face {
+    font-family: "Cinzel";
+    src: url("../fonts/Cinzel.ttf") format("truetype");
+    font-weight: 400 900;
+    font-display: block;
+    /* Not the digits: Cinzel's 1 reads as an I ("I2 TOTAL"), so numbers in a Cinzel label fall through to the mono face. */
+    unicode-range: U+0000-002F, U+003A-10FFFF;
+}
+
+.mr-crest .t { color: #dcc29a; }
+.mr-crest .m { color: #b8844c; }
+.mr-crest .h { color: #8c5a2b; }
+.mr-crest .s { color: #a7aeb8; }
+.mr-crest .d { color: #858c96; }
+.mr-crest .w { color: #6f7680; }
+
+.mr-crest rect {
+    fill: currentColor;
+}
+
+html[data-skin="medieval-retro"] {
+    --mr-ground: #0c0c0c;
+    --mr-tab: #333333;
+    --mr-gold: #bb9944;
+    --mr-gold-dim: #775522;
+    --mr-iron: #888899;
+    --mr-iron-light: #bbbbcc;
+    --mr-iron-dim: #444455;
+    --mr-steel: #a7aeb8;
+    --mr-horn-tip: #dcc29a;
+    --mr-rule: #888888;
+    --mr-display: "Cinzel", "Cascadia Mono", serif;
+    /* A manuscript's double rule: a gold hairline inside an iron one, flat lines only. */
+    --mr-double: inset 0 0 0 1px var(--mr-ground), inset 0 0 0 2px color-mix(in srgb, var(--mr-gold-dim) 70%, transparent);
+
+    --bg: #0c0c0c;
+    --bg2: #111111;
+    --panel: #1b1916;
+    --panel2: #221f1a;
+    --line: #343441;
+    --line2: #444455;
+    --text: #cccccc;
+    --bright: #f2f2f2;
+    --dim: #999999;
+    --dim2: #505050;
+    --red: #ff6b80;
+    --yellow: #ffc107;
+    --accent: #bb9944;
+    --master: #dcc29a;
+    --tools: #888899;
+    /* Chat sender names (Ascii.Color): the sampled gold, horn and steel and mixes of them. */
+    --who-0: #bb9944;
+    --who-1: color-mix(in srgb, #b8844c, #a7aeb8);
+    --who-2: #a7aeb8;
+    --who-3: #b8844c;
+    --who-4: #bbbbcc;
+    --who-5: #cccccc;
+    --who-6: color-mix(in srgb, #bb9944, #bbbbcc);
+    --who-7: color-mix(in srgb, #b8844c, #dcc29a);
+    --who-8: color-mix(in srgb, #a7aeb8, #dcc29a);
+    --who-9: color-mix(in srgb, #bb9944, #cccccc 70%);
+    --ui: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+
+    & ::selection {
+        background: color-mix(in srgb, var(--mr-gold-dim) 75%, transparent);
+        color: var(--bright);
+    }
+
+    & ::-webkit-scrollbar-thumb {
+        background: var(--mr-iron-dim);
+        border: 3px solid transparent;
+        background-clip: padding-box;
+        border-radius: 0;
+    }
+
+    & ::-webkit-scrollbar-thumb:hover {
+        background: var(--mr-gold-dim);
+        background-clip: padding-box;
+    }
+
+    & ::-webkit-scrollbar-track {
+        background: color-mix(in srgb, var(--mr-tab) 14%, transparent);
+    }
+
+    & ::-webkit-scrollbar-corner {
+        background: transparent;
+    }
+
+    /* ------------------------------------------------------------ frame */
+
+    & .topbar {
+        background: var(--mr-ground);
+        border-bottom: 1px solid var(--mr-iron-dim);
+        box-shadow: 0 3px 0 -2px color-mix(in srgb, var(--mr-gold-dim) 70%, transparent);
+    }
+
+    & .pill {
+        background: transparent;
+        color: var(--mr-gold);
+        border: 1px solid var(--mr-gold-dim);
+        box-shadow: var(--mr-double);
+        font-family: var(--mr-display);
+        font-weight: 700;
+        letter-spacing: .08em;
+        padding: 1px 9px;
+    }
+
+    & .pill::before {
+        content: "✠ ";
+    }
+
+    & .mini {
+        border-radius: 0;
+        border-color: var(--mr-iron-dim);
+        color: var(--text);
+        background: var(--mr-ground);
+        font-family: var(--mr-display);
+        font-weight: 700;
+        letter-spacing: .04em;
+    }
+
+    & .mini .dim {
+        font-family: var(--font);
+        color: var(--mr-gold-dim);
+    }
+
+    /* Names, ids and emails stay in the mono face: Cinzel's small capitals make them hard to read. */
+    & .detail h4 .dim {
+        font-family: var(--font);
+        font-weight: 400;
+        letter-spacing: 0;
+    }
+
+    & .mini:hover,
+    & .mini.on {
+        border-color: var(--mr-gold);
+        color: var(--mr-gold);
+        background: color-mix(in srgb, var(--mr-gold-dim) 16%, var(--mr-ground));
+    }
+
+    & .filter {
+        border-radius: 0;
+        background: var(--mr-ground);
+        border-color: var(--mr-iron-dim);
+    }
+
+    & .filter::placeholder {
+        color: var(--mr-gold-dim);
+    }
+
+    & .filter:focus {
+        border-color: var(--mr-gold);
+    }
+
+    & .topbar .tokens,
+    & .orch-daemon {
+        color: var(--dim);
+    }
+
+    & .topbar .tokens b {
+        color: var(--mr-gold);
+    }
+
+    & .editor-launch {
+        border-radius: 0;
+        background: color-mix(in srgb, var(--editor) 12%, var(--mr-ground));
+        box-shadow: none;
+        font-family: var(--mr-display);
+        letter-spacing: .06em;
+    }
+
+    & .editor-launch-launch {
+        border-color: var(--editor);
+        background: color-mix(in srgb, var(--editor) 26%, var(--mr-ground));
+        color: var(--bright);
+        text-shadow: none;
+        box-shadow: inset 0 0 0 1px var(--mr-ground), inset 0 0 0 2px color-mix(in srgb, var(--editor) 55%, transparent);
+    }
+
+    & .editor-launch-launch:active {
+        box-shadow: inset 0 0 0 1px var(--mr-ground);
+    }
+
+    & .editor-launch-busy {
+        border-color: var(--mr-iron-dim);
+        background: var(--mr-ground);
+        color: var(--dim);
+    }
+
+    & .keys {
+        background: var(--mr-ground);
+        border-top: 1px solid var(--mr-iron-dim);
+        box-shadow: 0 -3px 0 -2px color-mix(in srgb, var(--mr-gold-dim) 70%, transparent);
+    }
+
+    & .keys b {
+        color: var(--mr-gold);
+        font-weight: 700;
+    }
+
+    & .error {
+        color: var(--red);
+    }
+
+    & .empty {
+        color: var(--mr-gold-dim);
+    }
+
+    /* ------------------------------------------------------------ boot */
+
+    & .boot {
+        background: var(--mr-ground);
+    }
+
+    & .boot-lines {
+        color: var(--dim);
+    }
+
+    /* ------------------------------------------------------------ canvas */
+
+    /* A leaded window's lattice, faint enough to stay ground; a still image, nothing animates. */
+    & .canvas-dots {
+        background-image:
+            repeating-linear-gradient(45deg, color-mix(in srgb, var(--mr-gold-dim) 16%, transparent) 0 1px, transparent 1px 34px),
+            repeating-linear-gradient(-45deg, color-mix(in srgb, var(--mr-gold-dim) 16%, transparent) 0 1px, transparent 1px 34px);
+        background-size: 48px 48px;
+    }
+
+    & .canvas-dock::before {
+        box-shadow: 0 12px 40px rgba(0, 0, 0, .7);
+    }
+
+    /* Category boxes: each keeps its own tincture, dulled toward the gold so it reads as a banner, not a neon frame. */
+    & .cat-box {
+        --cat-radius: 0px;
+        --mr-tincture: color-mix(in srgb, var(--cat) 55%, var(--mr-gold-dim));
+        border-color: color-mix(in srgb, var(--mr-tincture) 55%, transparent);
+        background: color-mix(in srgb, var(--mr-tincture) 5%, var(--mr-ground));
+    }
+
+    & .agent-canvas[data-far] .cat-box {
+        border-color: color-mix(in srgb, var(--mr-tincture) 90%, transparent);
+        background: color-mix(in srgb, var(--mr-tincture) 10%, var(--mr-ground));
+    }
+
+    & .cat-head {
+        --cat-radius: 0px;
+        --mr-tincture: color-mix(in srgb, var(--cat) 55%, var(--mr-gold-dim));
+        border-color: color-mix(in srgb, var(--mr-tincture) 55%, transparent);
+        background:
+            linear-gradient(to bottom, transparent calc(100% - 3px), color-mix(in srgb, var(--mr-tincture) 55%, transparent) calc(100% - 3px) calc(100% - 2px), transparent calc(100% - 2px)),
+            color-mix(in srgb, var(--mr-tincture) 13%, var(--mr-ground));
+        color: var(--bright);
+    }
+
+    & .agent-canvas[data-far] .cat-head {
+        border-color: color-mix(in srgb, var(--mr-tincture) 90%, transparent);
+        background: color-mix(in srgb, var(--mr-tincture) 22%, var(--mr-ground));
+    }
+
+    /* The mono face is wider than the default's, so a narrow box's stats wrap instead of pushing its strip past the box. */
+    & .agent-canvas[data-far] .cat-stats {
+        flex-wrap: wrap;
+    }
+
+    & .cat-name {
+        font-family: var(--mr-display);
+        font-weight: 700;
+        letter-spacing: .05em;
+    }
+
+    & .cat-name::before {
+        border-radius: 0;
+        transform: rotate(45deg) scale(.82);
+        background: var(--mr-tincture);
+        box-shadow: 0 0 0 1px var(--mr-ground), 0 0 0 2px color-mix(in srgb, var(--mr-gold) 60%, transparent);
+    }
+
+    & .cat-count {
+        border-radius: 0;
+        background: color-mix(in srgb, var(--mr-tincture) 45%, var(--mr-ground));
+        font-family: var(--font);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mr-gold-dim) 80%, transparent);
+    }
+
+    & .cat-states {
+        border-radius: 0;
+    }
+
+    & .cat-stat b {
+        color: var(--bright);
+    }
+
+    & .cat-name-input {
+        outline-color: var(--mr-gold);
+        background: var(--mr-ground);
+        font-family: var(--mr-display);
+    }
+
+    & .cat-resize::after {
+        border-right-color: var(--mr-gold-dim);
+        border-bottom-color: var(--mr-gold-dim);
+        border-bottom-right-radius: 0;
+    }
+
+    & .cat-resize:hover::after {
+        border-right-color: var(--mr-gold);
+        border-bottom-color: var(--mr-gold);
+    }
+
+    & .cat-swatch {
+        border-radius: 0;
+        transform: rotate(45deg) scale(.8);
+        background: color-mix(in srgb, var(--cat) 55%, var(--mr-gold-dim));
+    }
+
+    & .cat-swatch.on {
+        outline-color: var(--mr-gold);
+    }
+
+    & .am-select-band {
+        border-style: dashed;
+        border-color: var(--mr-gold);
+        background: color-mix(in srgb, var(--mr-gold-dim) 10%, transparent);
+    }
+
+    & .am-pick-ring {
+        border-radius: 0;
+        border-color: var(--mr-gold);
+        box-shadow: none;
+    }
+
+    /* ------------------------------------------------------------ cards */
+
+    & .card {
+        --radius: 0px;
+        --surface: color-mix(in srgb, var(--panel), var(--mr-gold-dim) calc(var(--gold) * 12%));
+    }
+
+    /* Claude's card is the warm one, Codex's the cold iron one, as in the default look. */
+    & .card[data-kind="Claude"] {
+        --radius: 0px;
+        --surface: color-mix(in srgb, color-mix(in srgb, var(--mr-ground), var(--mr-gold-dim) 9%), var(--mr-gold) calc(var(--gold) * 8%));
+        --line: color-mix(in srgb, var(--mr-gold-dim) 45%, var(--mr-ground));
+        --line2: color-mix(in srgb, var(--mr-gold-dim) 75%, var(--mr-ground));
+        color: #cccccc;
+    }
+
+    & .card[data-kind="Codex"] {
+        --radius: 0px;
+        --surface: color-mix(in srgb, color-mix(in srgb, var(--mr-ground), var(--mr-iron-dim) 16%), var(--mr-gold) calc(var(--gold) * 6%));
+        --line: color-mix(in srgb, var(--mr-iron-dim) 70%, var(--mr-ground));
+        --line2: var(--mr-iron-dim);
+    }
+
+    & .card[data-kind="Codex"] .card-head {
+        background: color-mix(in srgb, var(--mr-iron-dim) 30%, var(--mr-ground));
+    }
+
+    /* Neon's card is plain ground between the two until its maker colour is picked. */
+    & .card[data-kind="Antigravity"] {
+        --radius: 0px;
+        --surface: color-mix(in srgb, var(--mr-ground), var(--mr-gold) calc(var(--gold) * 6%));
+        --line: color-mix(in srgb, var(--mr-iron-dim) 40%, var(--mr-ground));
+        --line2: color-mix(in srgb, var(--mr-iron-dim) 60%, var(--mr-ground));
+    }
+
+    & .card.master-card[data-kind] {
+        --radius: 0px;
+        --surface: color-mix(in srgb, var(--mr-ground), var(--mr-horn-tip) 6%);
+        --line: color-mix(in srgb, var(--mr-horn-tip) 25%, var(--mr-ground));
+        --line2: color-mix(in srgb, var(--mr-horn-tip) 40%, var(--mr-ground));
+    }
+
+    & .card.s-working {
+        box-shadow: 0 0 18px -10px color-mix(in srgb, var(--green) 50%, transparent);
+    }
+
+    & .card.s-building {
+        box-shadow: 0 0 18px -9px color-mix(in srgb, var(--blue) 60%, transparent);
+    }
+
+    & .card.s-testing {
+        box-shadow: 0 0 18px -9px color-mix(in srgb, var(--test) 55%, transparent);
+    }
+
+    & .s-lane > .glow {
+        background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--orange) 6%, transparent) 0 10px, transparent 10px 20px);
+        background-size: 28px 28px;
+    }
+
+    & .card[data-dragging] {
+        box-shadow: 0 18px 50px rgba(0, 0, 0, .7), 0 0 0 1px var(--mr-gold);
+    }
+
+    & .card.selected {
+        box-shadow: 0 0 0 3px var(--mr-ground), 0 0 0 4px var(--mr-gold);
+    }
+
+    & .card.master-card.selected {
+        box-shadow: 0 0 0 7px var(--mr-ground), 0 0 0 8px var(--mr-gold);
+    }
+
+    & .card.pinned::before {
+        background: var(--mr-gold);
+    }
+
+    & .card-head {
+        border-bottom: 1px solid var(--line);
+    }
+
+    & .legend .name {
+        font-family: var(--mr-display);
+        font-weight: 700;
+        letter-spacing: .03em;
+    }
+
+    & .legend .no {
+        color: var(--mr-gold-dim);
+    }
+
+    & .legend .pin {
+        color: var(--mr-gold);
+    }
+
+    & .badge {
+        border-radius: 0;
+        letter-spacing: .06em;
+        font-weight: 700;
+    }
+
+    & .card.s-input .badge,
+    & .card.s-closed .badge {
+        color: var(--mr-ground);
+    }
+
+    & .card.s-asked .badge,
+    & .card.s-lane .badge,
+    & .card.s-await-test .badge,
+    & .card.s-editor .badge {
+        color: var(--mr-ground);
+    }
+
+    & .c-face {
+        border-radius: 0;
+    }
+
+    & .c-s-input .c-face,
+    & .c-s-await-test .c-face,
+    & .c-s-asked .c-face,
+    & .c-s-editor .c-face,
+    & .c-s-closed .c-face,
+    & .c-close-offer .c-face {
+        color: var(--mr-ground);
+        box-shadow: none;
+    }
+
+    & .c-s-input .c-face::after,
+    & .c-s-await-test .c-face::after {
+        border-radius: 0;
+    }
+
+    & .corner.c-s-closed:hover .c-face {
+        box-shadow: none;
+    }
+
+    & .ring {
+        filter: none;
+    }
+
+    & .effort-tag,
+    & .fm-effort {
+        border-radius: 0;
+        border-color: var(--mr-gold-dim);
+        color: var(--mr-gold);
+    }
+
+    & .surface,
+    & .cwd {
+        color: var(--dim);
+    }
+
+    & .reply {
+        border-left-width: 2px;
+    }
+
+    & .prompt-mark {
+        color: var(--mr-gold);
+    }
+
+    & .metrics {
+        border-top: 1px solid var(--line);
+    }
+
+    & .metrics label {
+        color: var(--mr-gold-dim);
+        font-family: var(--mr-display);
+        font-weight: 700;
+        letter-spacing: .08em;
+    }
+
+    & .graph.live {
+        color: var(--cyan);
+        filter: none;
+    }
+
+    & .spark .l7,
+    & .spark .l8 {
+        color: var(--cyan);
+        text-shadow: none;
+    }
+
+    & .sub-tab {
+        border-radius: 0;
+        font-family: var(--font);
+    }
+
+    & .sub-tab:hover,
+    & .sub-tab.open {
+        border-color: var(--mr-gold);
+        background: color-mix(in srgb, var(--surface), var(--mr-gold-dim) 18%);
+    }
+
+    & .bridge,
+    & .talk {
+        border-radius: 0;
+    }
+
+    & .talk.fresh {
+        text-shadow: none;
+    }
+
+    & .xmark line {
+        stroke-linecap: square;
+        filter: none;
+    }
+
+    & .card[data-bridge-partner] {
+        border-color: var(--mr-gold);
+        box-shadow: 0 0 0 1px var(--mr-gold);
+    }
+
+    /* Far out: the veil and its ring at fixed sizes, square, on the ground's colour. */
+    & .agent-canvas[data-far] .canvas-world .card[data-kind] {
+        --surface: color-mix(in srgb, var(--mr-ground), var(--brand) 6%);
+    }
+
+    & .agent-canvas[data-far] .canvas-world .far-mark {
+        border-radius: 0;
+    }
+
+    & .fm-model,
+    & .fm-name {
+        font-family: var(--mr-display);
+    }
+
+    & .agent-canvas[data-far] .canvas-world .card.master-card {
+        box-shadow: 0 0 0 12px var(--master), 0 0 0 20px var(--mr-ground), 0 0 0 26px var(--mr-gold-dim);
+    }
+
+    /* ------------------------------------------------------------ the master agent: a steady crowned frame, no lightning */
+
+    & .master-arc,
+    & .master-line {
+        display: none;
+    }
+
+    & .master-glow {
+        border: 1px solid var(--master);
+        box-shadow: inset 0 0 0 3px var(--mr-ground), inset 0 0 0 4px color-mix(in srgb, var(--mr-gold-dim) 85%, transparent);
+        filter: none;
+    }
+
+    & .master-cpu,
+    & .master-icon {
+        filter: none;
+    }
+
+    & .master-card .legend .name {
+        color: var(--master);
+        text-shadow: none;
+    }
+
+    & .master-card .legend .name::before {
+        content: "♔ ";
+        color: var(--mr-gold);
+    }
+
+    & .master-card .legend .no {
+        color: var(--master);
+    }
+
+    & .master-pin {
+        stroke: var(--mr-gold-dim);
+    }
+
+    & .master-body {
+        fill: var(--mr-ground);
+    }
+
+    & .master-die {
+        fill: color-mix(in srgb, var(--master) 14%, transparent);
+        stroke: var(--master);
+    }
+
+    & .master-pulse {
+        fill: var(--master);
+    }
+
+    & .menu-item .master-label {
+        text-shadow: none;
+    }
+
+    & .chip.master-chip {
+        border-color: color-mix(in srgb, var(--master) 50%, transparent);
+    }
+
+    & .chip.master-chip.on {
+        color: var(--mr-ground);
+        box-shadow: none;
+    }
+
+    & .chip.master-chip.on .master-icon {
+        color: var(--mr-ground);
+    }
+
+    & .msg.master-said .meta .from {
+        text-shadow: none;
+    }
+
+    & .msg.master-said .msg-body {
+        background: linear-gradient(90deg, color-mix(in srgb, var(--master) 12%, transparent), transparent 85%);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--master) 25%, transparent);
+    }
+
+    & .msg.master-heard .msg-body {
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--master) 12%, transparent);
+    }
+
+    /* ------------------------------------------------------------ chat */
+
+    & .chat {
+        background: var(--bg2);
+        border-left: 1px solid var(--mr-iron-dim);
+        box-shadow: inset 3px 0 0 -2px color-mix(in srgb, var(--mr-gold-dim) 70%, transparent);
+    }
+
+    & .panel-head {
+        border-bottom: 1px solid var(--mr-iron-dim);
+    }
+
+    & .panel-title,
+    & .detail h4 {
+        color: var(--mr-gold);
+        font-family: var(--mr-display);
+        font-weight: 700;
+        letter-spacing: .06em;
+    }
+
+    & .chip {
+        border-radius: 0;
+    }
+
+    & .chip.on {
+        border-color: var(--mr-gold-dim);
+        background: color-mix(in srgb, var(--mr-gold-dim) 16%, var(--mr-ground));
+    }
+
+    & .day {
+        color: var(--mr-gold-dim);
+        font-family: var(--mr-display);
+        letter-spacing: .08em;
+    }
+
+    & .meta .tag {
+        border-radius: 0;
+    }
+
+    & .msg-body {
+        background: linear-gradient(90deg, color-mix(in srgb, var(--c) 6%, transparent), transparent 70%);
+    }
+
+    & .x {
+        border-radius: 0;
+    }
+
+    & .origin-pop,
+    & .sub-pop {
+        border-radius: 0;
+        background: var(--panel2);
+        border-color: var(--mr-iron-dim);
+        box-shadow: var(--mr-double), 0 14px 44px rgba(0, 0, 0, .7);
+    }
+
+    & .sub-pop-title {
+        font-family: var(--mr-display);
+        font-weight: 700;
+        color: var(--mr-gold);
+    }
+
+    /* ------------------------------------------------------------ detail drawer */
+
+    & .detail {
+        background: var(--bg2);
+        box-shadow: -24px 0 70px rgba(0, 0, 0, .7);
+    }
+
+    /* ------------------------------------------------------------ menus and toasts */
+
+    & .menu {
+        border-radius: 0;
+        background: var(--panel2);
+        border-color: var(--mr-iron-dim);
+        box-shadow: var(--mr-double), 0 14px 44px rgba(0, 0, 0, .7);
+    }
+
+    & .menu-head {
+        color: var(--mr-gold);
+        font-family: var(--mr-display);
+        font-weight: 700;
+        letter-spacing: .04em;
+    }
+
+    & .menu-item:hover {
+        background: color-mix(in srgb, var(--mr-gold-dim) 24%, var(--panel2));
+    }
+
+    & .menu-item:disabled {
+        background: none;
+    }
+
+    & .menu-item .caret {
+        font-family: var(--font);
+    }
+
+    & .menu-sep {
+        border-top: 1px solid var(--mr-iron-dim);
+        box-shadow: 0 2px 0 -1px color-mix(in srgb, var(--mr-gold-dim) 50%, transparent);
+    }
+
+    & .menu-item.armed {
+        background: color-mix(in srgb, var(--red) 22%, var(--panel2));
+    }
+
+    & .toast {
+        border-radius: 0;
+        box-shadow: var(--mr-double), 0 8px 26px rgba(0, 0, 0, .6);
+    }
+
+    /* ------------------------------------------------------------ the bridge strip and its traces */
+
+    & .bt-name {
+        font-family: var(--font);
+    }
+
+    & .bt-pulse {
+        stroke: var(--mr-horn-tip);
+    }
+
+    /* ------------------------------------------------------------ notes */
+
+    & .notes {
+        background: var(--bg2);
+        border-right: 1px solid var(--mr-gold-dim);
+        box-shadow: inset -3px 0 0 -2px var(--mr-ground), 24px 0 70px rgba(0, 0, 0, .7);
+    }
+
+    & .note-new {
+        border-radius: 0;
+        border-color: var(--mr-gold-dim);
+    }
+
+    & .note-title {
+        font-family: var(--mr-display);
+        font-weight: 700;
+    }
+
+    & .note-tools button,
+    & .note-delete,
+    & .note-restore {
+        border-radius: 0;
+    }
+
+    & .note-preview h1,
+    & .note-preview h2,
+    & .note-preview h3 {
+        font-family: var(--mr-display);
+        color: var(--mr-gold);
+    }
+
+    & .note-preview code {
+        background: var(--mr-ground);
+        color: var(--mr-gold);
+    }
+
+    /* ------------------------------------------------------------ opening an agent's window */
+
+    & .launch-ring {
+        background: radial-gradient(circle, color-mix(in srgb, var(--mr-gold) 38%, transparent) 0%, color-mix(in srgb, var(--mr-gold-dim) 18%, transparent) 45%, transparent 70%);
+    }
+
+    & .launch-portal {
+        border-radius: 0;
+        border-color: var(--mr-gold);
+        box-shadow: 0 0 0 3px var(--mr-ground), 0 0 0 4px var(--mr-gold-dim);
+    }
+
+    /* ------------------------------------------------------------ stats, send */
+
+    & .stats-row.running {
+        background: color-mix(in srgb, var(--mr-gold-dim) 14%, var(--panel2));
+    }
+
+    & .send-title {
+        font-family: var(--mr-display);
+        color: var(--mr-gold);
+        letter-spacing: .05em;
+    }
+
+    & :is(.send-backdrop, .sfx-backdrop) {
+        background: rgba(6, 5, 3, .68);
+    }
+
+    & :is(.send-panel, .sfx-panel) {
+        border-radius: 0;
+        border-color: var(--mr-iron-dim);
+        box-shadow: var(--mr-double), 0 24px 70px rgba(0, 0, 0, .75);
+    }
+
+    & .send-text,
+    & .send-go {
+        border-radius: 0;
+    }
+
+    & .send-go,
+    & .sfx-go {
+        font-family: var(--mr-display);
+        letter-spacing: .06em;
+        color: var(--mr-ground);
+    }
+
+    & .send-row:hover {
+        background: color-mix(in srgb, var(--mr-gold-dim) 10%, transparent);
+    }
+
+    /* ------------------------------------------------------------ the SFX recorder */
+
+    & .sfx-section-title {
+        font-family: var(--mr-display);
+        letter-spacing: .08em;
+        color: var(--mr-gold);
+    }
+
+    & .sfx-panel :is(button, input, select, textarea) {
+        border-radius: 0;
+    }
+
+    & .sfx-group.character,
+    & .sfx-group.unfiled,
+    & .sfx-group.folder > .sfx-group-row {
+        border-radius: 0;
+    }
+
+    & .sfx-group.character > .sfx-group-row .sfx-group-name {
+        font-family: var(--mr-display);
+        letter-spacing: .04em;
+    }
+
+    & .sfx-group.character > .sfx-group-row .sfx-group-count,
+    & .sfx-group.unfiled > .sfx-group-row .sfx-group-count {
+        border-radius: 0;
+    }
+
+    & .sfx-take-wave,
+    & .sfx-out-wave,
+    & .sfx-chat {
+        background: var(--mr-ground);
+        border-color: var(--mr-iron-dim);
+    }
+
+    & .sfx-rec {
+        font-family: var(--mr-display);
+        letter-spacing: .06em;
+    }
+
+    & .sfx-range::-webkit-slider-thumb {
+        border-radius: 0;
+        transform: rotate(45deg);
+    }
+
+    & .sfx-range::-webkit-slider-runnable-track {
+        background: var(--mr-iron-dim);
+    }
+
+    /* ------------------------------------------------------------ the build and sync bars */
+
+    & .laneprog,
+    & .laneprog-track,
+    & .laneprog-fill {
+        border-radius: 0;
+    }
+
+    & .laneprog {
+        background: linear-gradient(to right, color-mix(in srgb, var(--c) 12%, var(--panel)), var(--panel) 70%);
+        box-shadow: var(--mr-double);
+    }
+
+    & .laneprog-kind {
+        font-family: var(--mr-display);
+        letter-spacing: .05em;
+    }
+
+    & .laneprog-fill {
+        background-image: repeating-linear-gradient(-45deg, rgba(12, 12, 12, .3) 0 10px, transparent 10px 20px);
+        box-shadow: none;
+    }
+
+}
+
+/* ---------------------------------------------------------------- skin-only markup */
+
+/* The boot screen's crest: the banner mod's horned helmet over the name and a sword rule. */
+.mr-boot-crest {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+}
+
+.mr-crest {
+    display: block;
+    width: 216px;
+    height: auto;
+    margin: 0 auto;
+}
+
+.mr-boot-title {
+    font: 700 34px/1 "Cinzel", serif;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: #bb9944;
+}
+
+.mr-boot-rule {
+    font: 15px/1 "Cascadia Mono", Consolas, monospace;
+    color: #888899;
+    letter-spacing: -.02em;
+}
+
+/* The working line of the sword-line mod in ClaudeMods/: cross and word in gold, the sword in iron with a glint running down
+   the blade, the effort in dark gold, the turn's time in iron. */
+.mr-forge {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    font-family: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+    font-weight: 600;
+}
+
+.mr-cross,
+.mr-verb {
+    color: #bb9944;
+}
+
+.mr-verb {
+    min-width: 10ch;
+    letter-spacing: .02em;
+}
+
+.mr-sword {
+    display: inline-flex;
+    letter-spacing: -.06em;
+    flex-shrink: 1;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.mr-hilt {
+    color: #775522;
+}
+
+.mr-grip {
+    color: #444455;
+}
+
+.mr-blade {
+    position: relative;
+    color: #888899;
+}
+
+/* Two cells of light iron stepping down the blade and off its tip, then a pause, as hud.ts draws it. Looping, so
+   fx.stepLoops steps it from its timer. */
+.mr-glint {
+    position: absolute;
+    left: 0;
+    top: 0;
+    color: #bbbbcc;
+    animation: mr-glint 1.2s steps(24, jump-none) infinite;
+}
+
+.mr-tip {
+    color: #888899;
+}
+
+.mr-effort {
+    color: #775522;
+}
+
+.mr-clock {
+    color: #888899;
+}
+
+@keyframes mr-glint {
+    0% { transform: translateX(-2ch); opacity: 1; }
+    66% { transform: translateX(16ch); opacity: 1; }
+    67% { opacity: 0; }
+    100% { transform: translateX(16ch); opacity: 0; }
+}

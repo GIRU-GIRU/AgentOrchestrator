@@ -12,7 +12,7 @@ public static partial class Questions
     [GeneratedRegex(@"^(please|refresh|press|open|pick|choose|try|play|restart|save|click|approve|go ahead|just press|just play|say go|log in|test (it|this|that)|run the game)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Imperative();
 
-    [GeneratedRegex(@"\b(?:rather than|instead of|without|not)\s+waiting\b|^if\b(?!\s+you\s+(haven['’]?t|have not|change)\b)|^in case\b|^when (?!you)|\bnothing (is )?waiting on you\b|\b(tell me|let me know) if\b|\bi['’]?ll (tell|let) you\b|\]\(|\b(whose|agents? that|no agent)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(?:rather than|instead of|without|not)\s+waiting\b|^if\b(?!\s+you\s+(haven['’]?t|have not|change)\b)|^in case\b|^when (?!you)|\bnothing (is )?waiting on you\b|\b(tell me|let me know) if\b|\bi['’]?ll (tell|let|show) you\b|\]\(|\b(whose|agents? that|no agent)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Soft();
 
     [GeneratedRegex(@"\b(don['’]?t|do not) need to do anything\b|\bnothing (for you|you need) to do\b|\bno action (is )?needed\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
@@ -32,7 +32,7 @@ public static partial class Questions
     private static partial Regex SelfAnswering();
 
     /// <summary>
-    /// How far from the end "I" or "we" still make a question one for the user. Further up, "Did I break the normal build?" is the agent
+    /// How far from the end "I" or "we" still make a question one for the user. Further up, "Did I break the parser?" is the agent
     /// going through its own work, and agents follow a real question with their reason or recommendation, so it is rarely the last thing they say.
     /// </summary>
     private const int QUESTION_SENTENCES = 4;
@@ -88,7 +88,9 @@ public static partial class Questions
     /// <summary>
     /// The sentence in which a message leaves the next step to the user with no question mark: "Refresh the page", "Your call:",
     /// "nothing happens until you run this". Most turns that wait on the user end like this, so a miss here shows a waiting
-    /// agent as done. The pattern comes from real turn endings; add a missed sentence to the tests in <c>StateTests</c> and widen it.
+    /// agent as done. It is the weakest evidence <see cref="StateClassifier"/> has and is read only when no fact names who the agent waits
+    /// on, so a wrong card is first a missing fact: widen this pattern only for language, measured on real turn endings, never for a case
+    /// a fact would decide.
     /// </summary>
     public static string? FindRequest(string? text)
     {
@@ -116,7 +118,7 @@ public static partial class Questions
     }
 
     /// <summary>
-    /// A question anywhere in a last message is the agent waiting, even with a list of options under it or a long report after it.
+    /// A question anywhere in a last message is the agent waiting: a question with a list of options under it, or a long report after it, used to read as done.
     /// Only one the agent asks itself and answers does not count, and a lone "?" is a label, not a question.
     /// </summary>
     private static bool IsRealQuestion(string sentence, bool isNearTheEnd)

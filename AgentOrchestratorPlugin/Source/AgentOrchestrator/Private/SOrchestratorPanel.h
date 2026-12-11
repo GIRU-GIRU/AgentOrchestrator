@@ -22,7 +22,7 @@ public:
 	SLATE_BEGIN_ARGS(SOrchestratorPanel) {}
 	SLATE_END_ARGS()
 
-	/** The widgets Orch.SelfTest reads back, so it reports what is on screen and not what the feed says should be. */
+	/** The widgets AgentOrchestrator.SelfTest reads back, so it reports what is on screen and not what the feed says should be. */
 	struct FSelfTestView
 	{
 		TSharedPtr<STextBlock> LaneFree;

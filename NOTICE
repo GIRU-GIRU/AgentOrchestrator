@@ -1,0 +1,8 @@
+Agent Orchestrator includes third-party material under its own terms:
+
+- Cinzel (AgentManager/AgentManager.App/wwwroot/fonts/Cinzel.ttf), copyright The Cinzel Project Authors, under the SIL Open Font
+  License 1.1; the licence text is in Cinzel-OFL.txt beside the font.
+- The Claude and OpenAI marks in AgentManager/AgentManager.App/Components/KindIcon.razor come from Simple Icons 13.21.0
+  (https://simpleicons.org), whose artwork is released under CC0 1.0. The logos themselves are trademarks of their
+  respective owners and are used only to label which agent a card shows; no endorsement is implied.
+- The four-point sparkle that marks a Neon (Antigravity CLI) card is plain geometry drawn for this project.

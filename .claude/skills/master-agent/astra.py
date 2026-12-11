@@ -4,6 +4,7 @@
     python .claude/skills/master-agent/astra.py --waiting            list the channels nobody has joined
     python .claude/skills/master-agent/astra.py --again <channel>    a new window for a channel whose Astra has gone (a restart)
     python .claude/skills/master-agent/astra.py --resume <channel> <thread>  a window on that Astra's own thread, with its history, when its window has gone
+    python .claude/skills/master-agent/astra.py --model <channel> <slug>  every window opened for it runs that Codex model (set before the brief goes up)
     python .claude/skills/master-agent/astra.py --type <pid> <text>  wake an idle Astra window with a prompt
     python .claude/skills/master-agent/astra.py --keep <channel>     hold its Astra open: watch.py never closes it
     python .claude/skills/master-agent/astra.py --keep-off <channel> let watch.py close it again once its job looks done
@@ -54,6 +55,8 @@ CODEX_KIND = 'Codex'
 CODEX_EXE = 'codex.exe'
 DAEMON_MARK = 'app-server'
 CLOSED_TASK_STATES = ('done', 'cancelled', 'expired')
+MODEL_SUFFIX = '.model'
+MODEL_SLUG = re.compile(r'[a-z0-9][a-z0-9_.-]*')
 TASK_COLUMNS = 'id, owner, title, state, blocked_on, why, next_step, handoff'
 PARTNER_WORD = 'astra'
 MIN_WORK_WORD_LETTERS = 4
@@ -102,10 +105,33 @@ def join_prompt(channel):
 	return 'Run .claude/scripts/orch.cmd --as %s inbox %s and do what it says. Put --as %s before the command word on every orch.cmd call in this job.' % (name, channel, name)
 
 
+def model_file(channel):
+	return os.path.join(LAUNCHERS, channel + MODEL_SUFFIX)
+
+
+def channel_model(channel):
+	"""The model one job asked for. The config's default is every Codex window's, so a job's own choice never goes there."""
+	try:
+		with open(model_file(channel), encoding='ascii') as f:
+			slug = f.read().strip()
+	except OSError:
+		return None
+	return slug if MODEL_SLUG.fullmatch(slug) else None
+
+
+def set_channel_model(channel, slug):
+	os.makedirs(LAUNCHERS, exist_ok=True)
+	with open(model_file(channel), 'w', encoding='ascii') as f:
+		f.write(slug)
+
+
 def start_in_terminal(channel, arguments):
 	"""A launcher file, because a prompt with spaces does not survive wt's and cmd's quoting on one command line."""
 	os.makedirs(LAUNCHERS, exist_ok=True)
 	launcher = os.path.join(LAUNCHERS, channel + '.cmd')
+	model = channel_model(channel)
+	if model:
+		arguments = arguments.replace('resume ', 'resume -m %s ' % model, 1) if arguments.startswith('resume ') else '-m %s %s' % (model, arguments)
 	with open(launcher, 'w', encoding='ascii', newline='\r\n') as f:
 		f.write('@echo off\n"%s" %s\n' % (CODEX, arguments))
 	subprocess.Popen([WINDOWS_TERMINAL, '-w', 'new', 'new-tab', '--title', 'Astra: ' + channel, '-d', ROOT, 'cmd', '/c', launcher], cwd=ROOT, env=clean_environment())
@@ -329,6 +355,12 @@ def hand_over(channel, wait=True, again=False):
 	if not again and len(people) > 1:
 		print('ALREADY JOINED %s: %s' % (channel, ', '.join(people)))
 		return 0
+	# An idle Astra that has not read its mail is still running: a second window on the channel would split the job between
+	# two windows reading one owner's inbox. It is woken, never doubled.
+	running = windows_of(channel, None, codex_processes())
+	if running:
+		print('ALREADY RUNNING %s: windows %s. Wake it with --type %d <text> instead of opening a second one' % (channel, running, running[0]))
+		return 1
 	open_window(channel)
 	print('OPENED Astra for %s' % channel, flush=True)
 	if not wait or again:
@@ -397,6 +429,15 @@ def main():
 			print('NOT CHANGED: %s' % channel)
 			return 1
 		print('%s %s; kept now: %s' % ('KEPT' if is_kept else 'NOT KEPT', channel, ', '.join(kept()) or 'none'))
+		return 0
+	if len(sys.argv) == 4 and sys.argv[1] == '--model':
+		channel = sys.argv[2].lower()
+		slug = sys.argv[3].lower()
+		if not re.fullmatch(CHANNEL, channel) or not MODEL_SLUG.fullmatch(slug):
+			print('NOT CHANGED: %s %s' % (channel, slug))
+			return 1
+		set_channel_model(channel, slug)
+		print('MODEL %s for %s' % (slug, channel))
 		return 0
 	if len(sys.argv) != 2:
 		print(__doc__)

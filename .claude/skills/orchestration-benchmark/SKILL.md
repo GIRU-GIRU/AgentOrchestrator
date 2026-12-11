@@ -41,10 +41,10 @@ Every second of a matched hold goes to one category; an instant two calls cover 
 |---|---|
 | full build | the build tool as a program, without `-singlefile` or `-Mode=`, with a result it printed |
 | harness | a `ue_python.py` test run, `wait_result.py`, an Unreal MCP call, a script doing these, a sleep loop testing a file or log |
-| editor restart | an editor launch, quit, or wait on the editor process, with no test run in the call (a probe of the editor, `is_editor_probe`, is no test run) |
+| editor restart | an editor launch, quit, or a sleep loop on the editor process (`tasklist`, `Get-Process` or `Get-CimInstance` naming the editor), with no test run in the call (a probe of the editor, `is_editor_probe`, is no test run) |
 | headless test | the editor run with `-game`, `-server` or automation arguments |
 | compile check | `-singlefile` and UHT runs |
-| waiting / polling | a sleep with nothing identifiable to wait for |
+| waiting / polling | a sleep with nothing identifiable to wait for, or a sleep on a process that is not the editor |
 | orchestrator | `orch.cmd` or `orch.py` inside the hold |
 | p4, shell, subagent, read / edit | `p4`; any other command; the `Agent` tool; file tools |
 | agent thinking | gaps between calls: the model's turn and API latency. Falls with the number of calls |
@@ -63,6 +63,7 @@ Every second of a matched hold goes to one category; an instant two calls cover 
 - **Restart inside a test**: a call that restarts the editor and then tests counts as `harness`; measure restart overhead from the editor log against `procs.gone_at`.
 - **Scripts as they are now**: scripts are read in their current state (or as the transcript last wrote them) and an `if` is invisible, so a conditional launch counts only if the output mentions it. A script holding a tool's name in a string, as `bench.py` does, reads as that tool.
 - **Builds** count only with a result the build tool printed: in the call's output, its background output file, or a later call within `BUILD_RESULT_LOOKAHEAD_SECONDS`. A call two holds overlap counts in the one it spent most time in.
+- **The master's watcher**: the Master Agent's background `watch.py` outlives every hold and observes them all, so its lifetime adds no time to any hold (`watch.py --astras`, a one-off report, is a shell call). A background command that touches no lane, or only watches a process, counts for nothing.
 - **History is short**: the journal rotates to `orch-events.log.1`, which `bench.py` does not read (and `orch.db` keeps only recent finished grants). Measure a stretch before it rotates away.
 - **No stopwatch**: categories are inferred from transcripts; check a surprising number with `--detail`.
 

@@ -25,4 +25,23 @@ public sealed class ProcessTableTests
 
         Assert.NotEmpty(table.Named("services.exe"));
     }
+
+    [Fact]
+    public void APidStartedBeforeThisBootIsNotAliveEvenWhenItsHolderCannotBeOpened()
+    {
+        var table = ProcessTable.Capture();
+        var services = table.Named("services.exe").First();
+        var beforeBoot = ProcessTable.BootedAt - TimeSpan.TicksPerHour;
+
+        Assert.Equal(0, table.StartTime(services.Pid));
+        Assert.False(table.IsAlive(services.Pid, beforeBoot));
+    }
+
+    [Fact]
+    public void ThisProcessIsAliveAgainstItsOwnStart()
+    {
+        var table = ProcessTable.Capture();
+
+        Assert.True(table.IsAlive(Environment.ProcessId, table.StartTime(Environment.ProcessId)));
+    }
 }

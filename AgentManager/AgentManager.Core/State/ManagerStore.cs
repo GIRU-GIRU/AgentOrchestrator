@@ -1,3 +1,4 @@
+using AgentManager.Core.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -37,8 +38,18 @@ public sealed class ManagerSettings
 
     public bool SoundOn { get; set; } = true;
 
+    /// <summary>The look picked in the header's skin menu, an id from <see cref="Skins"/>; read it through <see cref="Skins.Of"/>.</summary>
+    public string Skin { get; set; } = Skins.DEFAULT;
+
     /// <summary>The order agents arrived in, which numbers them and places a card brought back with ctrl+z. Where a card sits is <see cref="CanvasState"/>.</summary>
     public List<string> ManualOrder { get; set; } = [];
+
+    /// <summary>The SFX recorder's microphone, by its label: a browser device id changes with the page's origin, the label only with the hardware.</summary>
+    public string SfxDevice { get; set; } = "";
+
+    public string SfxName { get; set; } = "";
+
+    public int SfxVariations { get; set; } = 1;
 }
 
 public sealed class AgentMark
@@ -69,7 +80,7 @@ public sealed class ManagerStore
 {
     private static readonly TimeSpan FORGET_AFTER = TimeSpan.FromDays(14);
 
-    private static readonly JsonSerializerOptions OPTIONS = new() { WriteIndented = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+    private static readonly JsonSerializerOptions OPTIONS = new() { WriteIndented = true, RespectNullableAnnotations = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
     private readonly object gate = new();
 
@@ -77,7 +88,13 @@ public sealed class ManagerStore
 
     private readonly StoreData data;
 
+    private readonly object saveGate = new();
+
     private bool isDirty;
+
+    private bool preservePrimary;
+
+    private bool recoveredTemp;
 
     private ManagerStore(string? path, StoreData data)
     {
@@ -87,6 +104,8 @@ public sealed class ManagerStore
 
     public ManagerSettings Settings => data.Settings;
 
+    public string? PersistenceWarning { get; private init; }
+
     public static ManagerStore InMemory()
     {
         return new ManagerStore(null, new StoreData());
@@ -94,19 +113,48 @@ public sealed class ManagerStore
 
     public static ManagerStore Load(string path)
     {
-        try
+        var primaryDamaged = false;
+        var invalidCandidate = false;
+        foreach (var candidate in new[] { path, path + ".tmp", path + ".bak" })
         {
-            if (File.Exists(path))
+            try
             {
-                var loaded = Parse(File.ReadAllText(path));
-                if (loaded is not null)
+                using var stream = new FileStream(candidate, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var reader = new StreamReader(stream);
+                var loaded = Parse(reader.ReadToEnd()) ?? throw new JsonException("State is empty");
+                if (candidate != path)
                 {
-                    return new ManagerStore(path, loaded);
+                    AppLog.Warn("state", $"recovering {path} from {candidate}");
                 }
+
+                return new ManagerStore(path, loaded) { isDirty = candidate != path, preservePrimary = primaryDamaged, recoveredTemp = candidate == path + ".tmp" };
+            }
+            catch (Exception missing) when (missing is FileNotFoundException or DirectoryNotFoundException)
+            {
+            }
+            catch (JsonException invalid)
+            {
+                AppLog.Warn("state", $"invalid {candidate}: {invalid.Message}");
+                primaryDamaged |= candidate == path;
+                invalidCandidate = true;
+            }
+            catch (Exception inaccessible) when (inaccessible is IOException or UnauthorizedAccessException)
+            {
+                AppLog.Error("state", $"cannot read {candidate}; saving is disabled for this run", inaccessible);
+                return new ManagerStore(null, new StoreData())
+                {
+                    PersistenceWarning = $"Cannot read {candidate}. Changes in this window cannot be saved. Reopen Agent Manager after file access is restored.",
+                };
             }
         }
-        catch (Exception exception) when (exception is IOException or JsonException or UnauthorizedAccessException)
+
+        if (invalidCandidate)
         {
+            AppLog.Warn("state", "no readable saved state; keeping the damaged files and disabling writes for this run");
+            return new ManagerStore(null, new StoreData())
+            {
+                PersistenceWarning = $"No readable copy of {path} was found. The original files are preserved. Changes in this window cannot be saved.",
+            };
         }
 
         return new ManagerStore(path, new StoreData());
@@ -191,32 +239,68 @@ public sealed class ManagerStore
 
     public void SaveIfDirty()
     {
-        string json;
-        lock (gate)
+        lock (saveGate)
         {
-            if (!isDirty || path is null)
-            {
-                return;
-            }
-
-            json = JsonSerializer.Serialize(data, OPTIONS);
-            isDirty = false;
-        }
-
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var temp = path + ".tmp";
-            File.WriteAllText(temp, json);
-            File.Move(temp, path, true);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
+            byte[] bytes;
             lock (gate)
             {
-                isDirty = true;
+                if (!isDirty || path is null)
+                {
+                    return;
+                }
+
+                bytes = JsonSerializer.SerializeToUtf8Bytes(data, OPTIONS);
+                isDirty = false;
+            }
+
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                var temp = path + (recoveredTemp ? ".repair.tmp" : ".tmp");
+                var backup = path + ".bak";
+                // Keep a recovered .tmp intact until another durable copy exists.
+                if (!File.Exists(backup))
+                {
+                    WriteDurably(backup + ".tmp", bytes);
+                    File.Move(backup + ".tmp", backup, true);
+                }
+
+                WriteDurably(temp, bytes);
+                if (File.Exists(path))
+                {
+                    var previous = preservePrimary ? path + $".damaged-{Guid.NewGuid():N}" : backup;
+                    File.Replace(temp, path, previous);
+                }
+                else
+                {
+                    File.Move(temp, path);
+                }
+
+                if (recoveredTemp)
+                {
+                    File.Delete(path + ".tmp");
+                    recoveredTemp = false;
+                }
+
+                preservePrimary = false;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                lock (gate)
+                {
+                    isDirty = true;
+                }
+
+                AppLog.Error("state", $"could not save {path}; will retry", exception);
             }
         }
+    }
+
+    private static void WriteDurably(string path, byte[] bytes)
+    {
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        stream.Write(bytes);
+        stream.Flush(flushToDisk: true);
     }
 }
 

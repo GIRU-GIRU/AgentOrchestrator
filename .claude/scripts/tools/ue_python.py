@@ -24,10 +24,17 @@ editor's own Python console.
 Under an agent, a script without `ORCH: read-only` in its first 2000 bytes runs only while
 that agent holds the editor lane (`.claude/scripts/orch.cmd guard`), so a background test
 chain cannot outlive its grant. A human in a plain terminal has no agent to ask about.
+
+A script's output ends with LEFT UNSAVED when it left packages dirty, and they are recorded with its grant, a read-only
+script's under dirty_packages.READ_ONLY_GRANT (dirty_packages.py): the next editor close throws them away, the caller's
+own close included. A write script that opens a map (load_level, load_map, new_level) is refused while a map is unsaved,
+since that load crashes the editor; the refusal says how to clear it (editor_rebuild.py --restart-only, when agent
+scripts left it).
 """
 import argparse
 import glob
 import json
+import re
 import os
 import shlex
 import subprocess
@@ -123,6 +130,12 @@ if not _engine_py:
 sys.path.insert(0, _engine_py)
 import remote_execution as rex  # noqa: E402
 
+try:
+    sys.path.insert(0, HERE)
+    import dirty_packages  # noqa: E402
+except ImportError:
+    dirty_packages = None
+
 
 PROJECT_ROOT = os.path.normcase(PROJECT_DIR)
 
@@ -162,9 +175,8 @@ def is_read_only(path):
         return False
 
 
-def lane_refusal(script):
-    """The orchestrator's DENIED message when this agent holds no lane grant, else None.
-    Anything short of a clear DENIED lets the script run."""
+def orch_guard(script):
+    """(exit code, output) of the orchestrator's lane check for a write script, or None when it is read-only or cannot be asked."""
     if is_read_only(script) or not os.path.isfile(ORCH_CMD):
         return None
     try:
@@ -173,17 +185,93 @@ def lane_refusal(script):
             done = subprocess.run([ORCH_CMD, "guard", "--operation", "Work"], stdin=subprocess.DEVNULL, stdout=output, stderr=output,
                                   timeout=ORCH_GUARD_TIMEOUT_SECONDS, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             output.seek(0)
-            text = output.read().decode("ascii", "ignore").strip()
+            return done.returncode, output.read().decode("ascii", "ignore").strip()
     except Exception:
         return None
-    return text if done.returncode != 0 and text.startswith("DENIED") else None
 
 
-def run_file(path, args=None, timeout=900.0):
+def lane_refusal(script, guard=None):
+    """The orchestrator's DENIED message when this agent holds no lane grant, else None.
+    Anything short of a clear DENIED lets the script run."""
+    guard = guard or orch_guard(script)
+    return guard[1] if guard and guard[0] != 0 and guard[1].startswith("DENIED") else None
+
+
+MAP_LOAD_PATTERN = re.compile(r"\b(load_level|load_map|new_level|new_level_from_template)\s*\(")
+DIRTY_MAPS_MARKER = "ORCH_DIRTY_MAPS="
+DIRTY_MAPS_PROBE = ('import json, unreal; print("' + DIRTY_MAPS_MARKER + '" + json.dumps([p.get_name() for p in '
+                    'unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages() if not p.get_name().startswith("/Temp")]))')
+
+
+def map_load_refusal(body, conn):
+    """Why a script that opens another map must not run now, or None. Opening a map while the open one is unsaved is fatal
+    to the editor ("World Memory Leaks", EditorServer.cpp: a modified world cannot be unloaded)."""
+    if not MAP_LOAD_PATTERN.search(body):
+        return None
+    try:
+        probe = conn.run_command(DIRTY_MAPS_PROBE, unattended=True, exec_mode=rex.MODE_EXEC_STATEMENT, raise_on_failure=False)
+        for line in probe.get("output") or []:
+            text = line.get("output", "").strip()
+            if text.startswith(DIRTY_MAPS_MARKER):
+                maps = json.loads(text[len(DIRTY_MAPS_MARKER):])
+                if not maps:
+                    return None
+                records = dirty_packages.load() if dirty_packages else {}
+                if all((records.get(name) or {}).get("grant") for name in maps):
+                    # A map is never reloaded from Python (the same crash), so a restart is the way to throw it away.
+                    return ("REFUSED: this script opens a map, and %s is unsaved in the editor, left by agent scripts: opening a map "
+                            "then crashes the editor (World Memory Leaks). If it is your own work you mean to keep, save it "
+                            "(unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)). Otherwise run "
+                            "`python .claude/scripts/tools/editor_rebuild.py --restart-only` (about a minute, no compile: the editor "
+                            "is stopped without saving it and reopened), then run this again." % maps)
+                if dirty_packages:
+                    dirty_packages.note_refusal("map load", [(name, "no agent script recorded leaving it unsaved") for name in maps], None)
+                return ("REFUSED: this script opens a map, and %s is unsaved in the editor: opening a map then crashes the "
+                        "editor (World Memory Leaks). No agent script recorded leaving it, so it may be the user's own work. If "
+                        "it is yours (a bake or compile that ran on after your script returned, an editor MCP call), save it and "
+                        "run this again; otherwise do not save or discard it: message the Master Agent with this line "
+                        "(.claude/scripts/orch.cmd msg --to master-agent \"...\") and finish your grant." % maps)
+    except Exception:
+        return None
+    return None
+
+
+def _dirty_now(conn):
+    """The packages unsaved in the editor right now, or None if the editor did not say."""
+    try:
+        probe = conn.run_command(dirty_packages.PROBE, unattended=True, exec_mode=rex.MODE_EXEC_STATEMENT, raise_on_failure=False)
+        return dirty_packages.parse_probe(line.get("output", "") for line in probe.get("output") or [])
+    except Exception:
+        return None
+
+
+def _note_left_dirty(conn, result, before, script, grant):
+    """Tells the agent, in the script's own output, what its script left unsaved, and records it for the next close."""
+    try:
+        after = _dirty_now(conn)
+        if after is None:
+            return
+        left = [name for name in after if name not in before]
+        dirty_packages.record(left, after, grant, script)
+        if left and grant and grant[0] == dirty_packages.READ_ONLY_GRANT:
+            result.setdefault("output", []).append({"type": "Warning", "output": (
+                "LEFT UNSAVED by a read-only script: %s. Recorded as agent dirt, so the next editor close throws it away; "
+                "nothing to do.\n" % left)})
+        elif left:
+            result.setdefault("output", []).append({"type": "Warning", "output": (
+                "LEFT UNSAVED: %s. Save now each one you mean to keep (unreal.EditorAssetLibrary.save_loaded_asset; a map with "
+                "unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)): the next editor close, your own included, "
+                "throws away whatever your scripts left unsaved.\n" % left)})
+    except Exception:
+        pass
+
+
+def run_file(path, args=None, timeout=900.0, guard=None):
     """Execute `path` in the editor with `args` exposed to it as ARGS.
 
-    Returns the remote-execution result dict: `success`, `result`, `output`."""
-    body = open(path, "r", encoding="utf-8").read()
+    Returns the remote-execution result dict: `success`, `result`, `output`.
+    A write script's output ends with a LEFT UNSAVED line naming any package it left dirty (dirty_packages.py)."""
+    body = open(path, "r", encoding="utf-8-sig").read()  # a BOM would land mid-file after the ARGS line
     staged = os.path.abspath(path)
     if args:
         fd, staged = tempfile.mkstemp(suffix=".py", prefix="ue_python_")
@@ -224,8 +312,23 @@ def run_file(path, args=None, timeout=900.0):
             conn._command_connection._command_channel_socket.settimeout(timeout)
         except Exception:
             pass
-        return conn.run_command(staged, unattended=True,
-                                exec_mode=rex.MODE_EXEC_FILE, raise_on_failure=False)
+        # A read-only script is watched too: reading a Blueprint's graph can leave it dirty, and unrecorded dirt refuses every
+        # agent's close as possibly the user's.
+        is_watched = dirty_packages is not None
+        refusal = map_load_refusal(body, conn) if not is_read_only(path) else None
+        if refusal:
+            return {"success": False, "result": refusal, "output": [{"type": "Error", "output": refusal + "\n"}]}
+        before = _dirty_now(conn) if is_watched else None
+        result = conn.run_command(staged, unattended=True,
+                                  exec_mode=rex.MODE_EXEC_FILE, raise_on_failure=False)
+        if before is not None:
+            if is_read_only(path):
+                grant = (dirty_packages.READ_ONLY_GRANT, None)
+            else:
+                guard = guard or orch_guard(path)
+                grant = dirty_packages.grant_of(guard[1]) if guard else None
+            _note_left_dirty(conn, result, before, path, grant)
+        return result
     finally:
         conn.stop()
         if args and staged != os.path.abspath(path):
@@ -249,12 +352,13 @@ def main():
         k, _, v = pair.partition("=")
         args[k] = v
 
-    refusal = lane_refusal(opts.script)
+    guard = orch_guard(opts.script)
+    refusal = lane_refusal(opts.script, guard)
     if refusal:
         sys.stdout.write(refusal + "\n")
         return 1
 
-    res = run_file(opts.script, args, opts.timeout)
+    res = run_file(opts.script, args, opts.timeout, guard)
     for line in res.get("output") or []:
         sys.stdout.write("[%s] %s" % (line["type"], line["output"]))
         if not line["output"].endswith("\n"):

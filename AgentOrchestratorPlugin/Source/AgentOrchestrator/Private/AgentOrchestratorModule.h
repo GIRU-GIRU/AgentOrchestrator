@@ -4,6 +4,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Modules/ModuleInterface.h"
 
+class FOrchestratorDerivedDirt;
 class FOrchestratorSelfTest;
 class FOrchestratorStatus;
 class FSpawnTabArgs;
@@ -29,4 +30,5 @@ private:
 	TUniquePtr<FAutoConsoleCommand> SelfTestCommand;
 	TWeakPtr<SOrchestratorPanel> Panel;
 	TWeakPtr<SOrchestratorChip> Chip;
+	TSharedPtr<FOrchestratorDerivedDirt> DerivedDirt;
 };

@@ -19,14 +19,21 @@ public partial class MainWindow : Window
 
     private const int CAPTION_COLOR_BGR = 0x00170F0B;
 
-    private static readonly TimeSpan SCRIPT_TIMEOUT = TimeSpan.FromSeconds(30);
-
     private readonly ScreenshotRequest? screenshot;
+
+    private readonly IServiceProvider services;
+
+    private bool isSavingTake;
+
+    /// <summary>How long closing waits for a take being recorded to be saved.</summary>
+    private static readonly TimeSpan SAVE_TAKE_AT_CLOSE = TimeSpan.FromSeconds(15);
 
     public MainWindow(IServiceProvider services, ScreenshotRequest? screenshot)
     {
         this.screenshot = screenshot;
+        this.services = services;
         Resources.Add("services", services);
+        Closing += OnClosing;
         InitializeComponent();
         SourceInitialized += (_, _) => DarkTitleBar();
         // WebView2 keeps drawing a minimized window; hidden, it stops.
@@ -42,14 +49,57 @@ public partial class MainWindow : Window
             var core = args.WebView.CoreWebView2;
             AppLog.Info("app", $"WebView2 {core.Environment.BrowserVersionString} ready");
             core.ProcessFailed += (_, failure) => AppLog.Error("app", $"WebView2 process failed: {failure.ProcessFailedKind} ({failure.Reason}, exit {failure.ExitCode})");
+            core.PermissionRequested += (_, request) => AllowOwnMicrophone(core, request);
             ApplyZoom(services.GetRequiredService<AgentHub>());
         };
         if (screenshot is not null)
         {
+            // The window opens maximized; a capture keeps its --size.
+            WindowState = WindowState.Normal;
             Width = screenshot.Width;
             Height = screenshot.Height;
             WebView.BlazorWebViewInitialized += async (_, _) => await CaptureAsync();
         }
+    }
+
+    /// <summary>
+    /// Closing while the SFX recorder records waits for the take to stop and be saved, as closing the panel does, then closes:
+    /// tearing the page down would lose it.
+    /// </summary>
+    private async void OnClosing(object? sender, System.ComponentModel.CancelEventArgs args)
+    {
+        var link = services.GetRequiredService<SfxRecorderLink>();
+        if (isSavingTake || !link.IsRecording || link.StopAndSave is not { } stopAndSave)
+        {
+            return;
+        }
+
+        args.Cancel = true;
+        isSavingTake = true;
+        try
+        {
+            await stopAndSave().WaitAsync(SAVE_TAKE_AT_CLOSE);
+            AppLog.Info("sfx", "the take being recorded was saved before closing");
+        }
+        catch (Exception exception) when (exception is TimeoutException or Microsoft.JSInterop.JSException or InvalidOperationException or TaskCanceledException)
+        {
+            AppLog.Error("sfx", "the take being recorded could not be saved before closing", exception);
+        }
+
+        Close();
+    }
+
+    /// <summary>The SFX recorder's microphone, for the manager's own page only; WebView2 would otherwise ask with its own prompt every session.</summary>
+    private static void AllowOwnMicrophone(CoreWebView2 core, CoreWebView2PermissionRequestedEventArgs request)
+    {
+        if (request.PermissionKind != CoreWebView2PermissionKind.Microphone)
+        {
+            return;
+        }
+
+        var isOwnPage = Uri.TryCreate(request.Uri, UriKind.Absolute, out var asking) && Uri.TryCreate(core.Source, UriKind.Absolute, out var page) && asking.GetLeftPart(UriPartial.Authority) == page.GetLeftPart(UriPartial.Authority);
+        request.State = isOwnPage ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+        AppLog.Info("ui", $"microphone {(isOwnPage ? "allowed" : "refused")} for {request.Uri}");
     }
 
     private void ApplyZoom(AgentHub hub)
@@ -118,7 +168,7 @@ public partial class MainWindow : Window
                 window.__shot.done = true;
             })();
             """);
-        var deadline = DateTime.UtcNow + SCRIPT_TIMEOUT;
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(screenshot!.EvalSeconds);
         while (await core.ExecuteScriptAsync("window.__shot.done") != "true" && DateTime.UtcNow < deadline)
         {
             await Task.Delay(50);
@@ -132,11 +182,13 @@ public partial class MainWindow : Window
 }
 
 /// <summary>
-/// <c>--screenshot &lt;png&gt; [--delay ms] [--size WxH] [--eval js]</c>: render, save the page as a PNG (and the result of
-/// <c>js</c> beside it as .txt) and exit.
+/// <c>--screenshot &lt;png&gt; [--delay ms] [--size WxH] [--eval js] [--eval-seconds n]</c>: render, save the page as a PNG (and
+/// the result of <c>js</c> beside it as .txt) and exit. A script is awaited <c>--eval-seconds</c> at most (30 by default).
 /// </summary>
-public sealed record ScreenshotRequest(string Path, int DelayMs, int Width, int Height, string? Script)
+public sealed record ScreenshotRequest(string Path, int DelayMs, int Width, int Height, string? Script, int EvalSeconds)
 {
+    private const int DEFAULT_EVAL_SECONDS = 30;
+
     public static ScreenshotRequest? From(string[] args)
     {
         var index = Array.IndexOf(args, "--screenshot");
@@ -149,7 +201,8 @@ public sealed record ScreenshotRequest(string Path, int DelayMs, int Width, int 
         var size = Value(args, "--size")?.Split('x');
         var width = size is { Length: 2 } && int.TryParse(size[0], out var w) ? w : 1560;
         var height = size is { Length: 2 } && int.TryParse(size[1], out var h) ? h : 940;
-        return new ScreenshotRequest(System.IO.Path.GetFullPath(args[index + 1]), delay, width, height, Value(args, "--eval"));
+        var evalSeconds = Value(args, "--eval-seconds") is { } e && int.TryParse(e, out var seconds) && seconds > 0 ? seconds : DEFAULT_EVAL_SECONDS;
+        return new ScreenshotRequest(System.IO.Path.GetFullPath(args[index + 1]), delay, width, height, Value(args, "--eval"), evalSeconds);
     }
 
     private static string? Value(string[] args, string name)

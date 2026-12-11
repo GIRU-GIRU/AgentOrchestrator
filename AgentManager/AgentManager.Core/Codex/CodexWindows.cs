@@ -38,6 +38,16 @@ public static class CodexWindows
     /// what outlives even that: <c>app-server daemon pid-update-loop</c>, which reparents to nothing and was counted as a
     /// window for as long as the machine was up.
     /// </summary>
+    /// <summary>
+    /// A daemon-hosted subagent whose last write is older than the daemon running now died with the daemon before it: a daemon
+    /// restart kills its turn without writing an end, so its open turn would read as running for ever (a subagent cut off
+    /// by a restart showed "1 subagents running" on its Astra for hours).
+    /// </summary>
+    public static bool DiedWithAnEarlierDaemon(bool isDaemonHosted, DateTimeOffset? lastEvent, DateTimeOffset? daemonStartedAt)
+    {
+        return isDaemonHosted && lastEvent is { } wrote && daemonStartedAt is { } started && wrote < started;
+    }
+
     public static HashSet<int> Daemons(IEnumerable<ProcessEntry> codex, Func<int, ProcessEntry?> processOf, int? daemonPid, Func<int, string?>? commandLineOf = null)
     {
         var daemons = new HashSet<int>();
@@ -150,7 +160,7 @@ public static class CodexWindows
 
     /// <summary>
     /// Start times only say which thread a window opened first. The next one is a <c>/clear</c>, <c>/new</c> or picked <c>/resume</c>
-    /// inside some window, and giving it to any window started in the last minute would put a /clear in one Astra on another's card.
+    /// inside some window, and any window started in the last minute used to get it: a /clear in one Astra showed on another's card.
     /// </summary>
     public static Dictionary<string, int> FirstThreadOfEachWindow(IEnumerable<(string Id, DateTimeOffset Created)> threads, IReadOnlyCollection<(int Pid, DateTimeOffset Start)> windows)
     {
@@ -198,7 +208,7 @@ public static class CodexWindows
 
     /// <summary>
     /// The window that has this thread's first prompt on its command line. Windows opened in the same minute all pass <see cref="WindowFor"/>
-    /// (astra.py can open several in one second, and all their cards would get one window's pid, so Raise, Send and Close would hit
+    /// (astra.py can open three in one second, and all three cards got one window's pid, so Raise, Send and Close would have hit
     /// the wrong Astra), so this comes first where a prompt says which. A stored prompt may be cut off with an ellipsis.
     /// </summary>
     public static int? WindowPrompted(string? firstPrompt, DateTimeOffset? threadCreatedAt, IEnumerable<(int Pid, DateTimeOffset Start, string? CommandLine)> windows)
@@ -222,7 +232,7 @@ public static class CodexWindows
     }
 
     /// <summary>
-    /// A Restart Manager query walks every handle on the machine, which is slow to do every scan for rollouts nobody has open. Nothing can have
+    /// A Restart Manager query walks every handle on the machine and took most of the hub's time for rollouts nobody had open. Nothing can have
     /// opened this one while the same Codex processes run and no new line has reached it; the timer only catches a /resume that has written nothing yet.
     /// </summary>
     public static bool IsKnownNotHeld(string? notHeldUnder, string processes, DateTimeOffset? notHeldAtEvent, DateTimeOffset? lastEvent, DateTimeOffset nextCheck, DateTimeOffset now)
@@ -241,8 +251,17 @@ public static class CodexWindows
     }
 
     /// <summary>
-    /// The daemon keeps a thread for about a minute after its window closes, so a thread whose window has exited is
-    /// closed without waiting for it. The start time
+    /// Whether a scan that matched no thread to a holder may fall back on recent writes. The app-server daemon and its helper
+    /// outlive every window, so with no window open nothing can be showing a thread: counting recent writes then kept a closed
+    /// MASTER AGENT's card up as finished, with no window to raise or close, until the writes aged out.
+    /// </summary>
+    public static bool CountsRecentWritesAsAlive(bool anyMatched, int windowCount)
+    {
+        return !anyMatched && windowCount > 0;
+    }
+
+    /// <summary>
+    /// The daemon keeps a thread for about a minute after its window closes, so a thread whose window has exited is closed without waiting for it. The start time
     /// guards against a reused pid.
     /// </summary>
     public static bool IsGone((int Pid, DateTimeOffset Start)? lastWindow, IEnumerable<(int Pid, DateTimeOffset Start)> windows)

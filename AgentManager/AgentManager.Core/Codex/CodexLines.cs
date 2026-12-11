@@ -27,6 +27,9 @@ public sealed class CodexThread(string path)
 
     public bool IsAlive { get; set; }
 
+    /// <summary>Its rollout is held by the app-server daemon, which hosts its subagents too.</summary>
+    public bool IsDaemonHosted { get; set; }
+
     public DateTimeOffset? CreatedAt { get; set; }
 
     /// <summary>The window this thread was last placed on, kept so its exit can close the thread before the daemon lets go.</summary>

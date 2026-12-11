@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>sfx-mcp</AssemblyName>
+    <RootNamespace>AgentManager.SfxMcp</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AgentManager.Core\AgentManager.Core.csproj" />
+  </ItemGroup>
+
+</Project>

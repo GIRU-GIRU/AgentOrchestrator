@@ -2,6 +2,9 @@
 bin/
 obj/
 Publish/
+publish/
+sfx-mcp.exe
+*.exe
 TestResults/
 *.user
 .vs/

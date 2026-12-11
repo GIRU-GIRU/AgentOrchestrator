@@ -65,7 +65,7 @@ public sealed class GridUndoTests
         undo.Remember(Card("a"));
         undo.Remember(Card("master", isMasterAgent: true));
 
-        bool MayComeBack(RemovedCard card) => !card.IsMasterAgent;
+        bool MayComeBack(UndoStep step) => step is not RemovedCard { IsMasterAgent: true };
 
         Assert.Equal("a", (undo.TakeLast(MayComeBack) as RemovedCard)?.Key);
         Assert.Null(undo.TakeLast(MayComeBack));
@@ -200,7 +200,7 @@ public sealed class GridUndoTests
 
         Assert.Equal([4], undo.ReservedNumbers());
 
-        undo.TakeLast(card => card.Key == "a");
+        undo.TakeLast(step => step is RemovedCard { Key: "a" });
 
         Assert.Empty(undo.ReservedNumbers());
     }
@@ -315,7 +315,7 @@ public sealed class CategoryUndoTests
         undo.Remember(new DeletedCategory(Box("box"), 0));
         undo.Remember(Card("master", isMasterAgent: true));
 
-        Assert.Equal("box", (undo.TakeLast(card => !card.IsMasterAgent) as DeletedCategory)?.Category.Id);
+        Assert.Equal("box", (undo.TakeLast(step => step is not RemovedCard { IsMasterAgent: true }) as DeletedCategory)?.Category.Id);
     }
 
     [Fact]
@@ -346,16 +346,309 @@ public sealed class CategoryUndoTests
             hub.DeleteCategory(second.Id);
             Assert.DoesNotContain(hub.Board().Categories, category => category.Id == second.Id);
 
-            var step = hub.BringBackLastRemoved(NOW);
+            var step = hub.Undo(NOW);
 
             Assert.Equal(second.Id, (step as DeletedCategory)?.Category.Id);
             Assert.Equal([first.Id, second.Id], hub.Board().Categories.Select(category => category.Id));
             Assert.Equal("Default", hub.Board().Categories[1].Name);
-            Assert.Null(hub.BringBackLastRemoved(NOW));
+
+            Assert.Equal(second.Id, (hub.Undo(NOW) as CreatedCategory)?.Id);
+            Assert.Equal(first.Id, (hub.Undo(NOW) as CreatedCategory)?.Id);
+            Assert.Empty(hub.Board().Categories);
+            Assert.Null(hub.Undo(NOW));
         }
         finally
         {
             File.Delete(path);
         }
+    }
+}
+
+/// <summary>Every hand edit of the layout is one Ctrl+Z step, in the same newest-first history as the closes and deleted boxes.</summary>
+public sealed class CanvasEditUndoTests : IDisposable
+{
+    private static readonly DateTimeOffset NOW = new(2026, 11, 25, 15, 0, 0, TimeSpan.Zero);
+
+    private readonly string path = Path.Combine(Path.GetTempPath(), "am-undo-" + Guid.NewGuid().ToString("N") + ".json");
+
+    private readonly ManagerStore store;
+
+    private readonly AgentHub hub;
+
+    public CanvasEditUndoTests()
+    {
+        store = ManagerStore.Load(path);
+        hub = new AgentHub(store, path + ".claude", path + ".codex");
+    }
+
+    public void Dispose()
+    {
+        hub.Dispose();
+        File.Delete(path);
+    }
+
+    /// <summary>Cards placed the way a spawn places them: straight into the store, which is never an undo step.</summary>
+    private void Place(params (string Key, double X, double Y)[] cards)
+    {
+        store.Change(data =>
+        {
+            var z = 0;
+            foreach (var (key, x, y) in cards)
+            {
+                data.Marks[key] = new AgentMark { FirstSeen = NOW, LastSeen = NOW };
+                data.Canvas.Cards[key] = new CanvasPoint { X = x, Y = y, Z = ++z };
+            }
+        });
+    }
+
+    private CanvasPoint At(string key) => hub.Board().Cards[key];
+
+    private CanvasCategory Box(string id) => hub.Board().Categories.Single(category => category.Id == id);
+
+    [Fact]
+    public void APlacedCardIsNoStepAndADragIs()
+    {
+        Place(("a", 10, 20));
+        Assert.Null(hub.Undo(NOW));
+
+        hub.MoveCards([new CanvasCardMove("a", 500, 600)]);
+        var step = hub.Undo(NOW);
+
+        Assert.IsType<CanvasEdit>(step);
+        Assert.Equal((10, 20, 1), (At("a").X, At("a").Y, At("a").Z));
+        Assert.Null(hub.Undo(NOW));
+    }
+
+    [Fact]
+    public void AGroupDragIsOneStep()
+    {
+        Place(("a", 0, 0), ("b", 300, 0), ("c", 600, 0));
+        hub.MoveCards([new CanvasCardMove("a", 0, 400), new CanvasCardMove("b", 300, 400), new CanvasCardMove("c", 600, 400)]);
+
+        hub.Undo(NOW);
+
+        Assert.Equal([0d, 0d, 0d], new[] { "a", "b", "c" }.Select(key => At(key).Y));
+        Assert.Null(hub.Undo(NOW));
+    }
+
+    [Fact]
+    public void ADropWhereTheDragStartedIsNoStep()
+    {
+        Place(("a", 10, 20));
+
+        hub.MoveCards([new CanvasCardMove("a", 10, 20)]);
+
+        Assert.Null(hub.Undo(NOW));
+    }
+
+    [Fact]
+    public void EachDragUndoesNewestFirst()
+    {
+        Place(("a", 0, 0));
+        hub.MoveCards([new CanvasCardMove("a", 100, 0)]);
+        hub.MoveCards([new CanvasCardMove("a", 200, 0)]);
+
+        hub.Undo(NOW);
+        Assert.Equal(100, At("a").X);
+        hub.Undo(NOW);
+        Assert.Equal(0, At("a").X);
+    }
+
+    [Fact]
+    public void RedoDoesTheDragAgainUntilSomethingNewIsDone()
+    {
+        Place(("a", 0, 0), ("b", 0, 0));
+        hub.MoveCards([new CanvasCardMove("a", 100, 0)]);
+        hub.Undo(NOW);
+
+        Assert.IsType<CanvasEdit>(hub.Redo(NOW));
+        Assert.Equal(100, At("a").X);
+        Assert.Null(hub.Redo(NOW));
+
+        hub.Undo(NOW);
+        hub.MoveCards([new CanvasCardMove("b", 50, 0)]);
+        Assert.Null(hub.Redo(NOW));
+        Assert.Equal(0, At("a").X);
+    }
+
+    [Fact]
+    public void ABoxMovedWithTheCardsOnItIsOneStep()
+    {
+        Place(("in", 120, 120), ("out", 3000, 0));
+        var box = hub.AddCategory(100, 100);
+        hub.MoveCategory(box.Id, 700, 100, [new CanvasCardMove("in", 720, 120)]);
+
+        hub.Undo(NOW);
+
+        Assert.Equal((100, 100), (Box(box.Id).X, Box(box.Id).Y));
+        Assert.Equal((120, 120), (At("in").X, At("in").Y));
+        Assert.Equal(3000, At("out").X);
+        Assert.IsType<CreatedCategory>(hub.Undo(NOW));
+    }
+
+    [Fact]
+    public void ResizeRenameAndRecolourEachUndoAndKeepTheTokensCountedSince()
+    {
+        var box = hub.AddCategory(0, 0);
+        hub.RenameCategory(box.Id, "Frontend");
+        var made = Box(box.Id);
+
+        hub.ResizeCategory(box.Id, made.Width + 400, made.Height + 200);
+        hub.RenameCategory(box.Id, "Backend");
+        hub.RecolourCategory(box.Id, "#2fa8a0");
+        store.Change(data => data.Canvas.Categories[0].Tokens = 5000);
+
+        hub.Undo(NOW);
+        Assert.Equal(made.Colour, Box(box.Id).Colour);
+        hub.Undo(NOW);
+        Assert.Equal("Frontend", Box(box.Id).Name);
+        hub.Undo(NOW);
+        Assert.Equal((made.Width, made.Height), (Box(box.Id).Width, Box(box.Id).Height));
+        Assert.Equal(5000, Box(box.Id).Tokens);
+    }
+
+    [Fact]
+    public void AnEditThatChangesNothingIsNoStep()
+    {
+        var box = hub.AddCategory(0, 0);
+        var made = Box(box.Id);
+        hub.MoveCards([]);
+        hub.ResizeCategory(box.Id, made.Width, made.Height);
+        hub.RecolourCategory(box.Id, made.Colour);
+
+        Assert.IsType<CreatedCategory>(hub.Undo(NOW));
+    }
+
+    [Fact]
+    public void NamingABoxJustMadeIsPartOfMakingItAndRedoBringsItBackNamed()
+    {
+        var box = hub.AddCategory(0, 0);
+        hub.RenameCategory(box.Id, "Frontend");
+
+        Assert.Equal(box.Id, (hub.Undo(NOW) as CreatedCategory)?.Id);
+        Assert.Empty(hub.Board().Categories);
+        Assert.Null(hub.Undo(NOW));
+
+        Assert.IsType<DeletedCategory>(hub.Redo(NOW));
+        Assert.Equal("Frontend", Box(box.Id).Name);
+    }
+
+    [Fact]
+    public void AnUndoPutsBackOnlyWhatTheEditChanged()
+    {
+        var box = hub.AddCategory(0, 0);
+        hub.RenameCategory(box.Id, "Frontend");
+        hub.MoveCategory(box.Id, 300, 0, []);
+        hub.RenameCategory(box.Id, "Backend");
+        var grown = Box(box.Id).Height + 220;
+        store.Change(data => data.Canvas.Categories[0].Height = grown);
+
+        hub.Undo(NOW);
+        Assert.Equal(("Frontend", grown), (Box(box.Id).Name, Box(box.Id).Height));
+        hub.Undo(NOW);
+        Assert.Equal((0, grown), (Box(box.Id).X, Box(box.Id).Height));
+    }
+
+    [Fact]
+    public void OnlyTheFirstNamingOfANewBoxIsPartOfMakingIt()
+    {
+        var box = hub.AddCategory(0, 0);
+        hub.RenameCategory(box.Id, "First");
+        hub.RenameCategory(box.Id, "Second");
+
+        hub.Undo(NOW);
+        Assert.Equal("First", Box(box.Id).Name);
+        Assert.Equal("First", (hub.Undo(NOW) as CreatedCategory)?.Name);
+        Assert.Empty(hub.Board().Categories);
+    }
+
+    [Fact]
+    public void APinUndoes()
+    {
+        Place(("a", 0, 0));
+        hub.TogglePin("a");
+        Assert.True(store.Read(data => data.Marks["a"].Pinned));
+
+        hub.Undo(NOW);
+
+        Assert.False(store.Read(data => data.Marks["a"].Pinned));
+    }
+
+    [Fact]
+    public void AStepWhoseCardHasGoneDoesNotSpendAPress()
+    {
+        Place(("a", 0, 0), ("b", 0, 0));
+        hub.MoveCards([new CanvasCardMove("a", 100, 0)]);
+        hub.MoveCards([new CanvasCardMove("b", 100, 0)]);
+        store.Change(data => data.Canvas.Cards.Remove("b"));
+
+        hub.Undo(NOW);
+
+        Assert.Equal(0, At("a").X);
+    }
+
+    [Fact]
+    public void AGroupWithOneCardGoneStillPutsTheOthersBack()
+    {
+        Place(("a", 0, 0), ("b", 0, 0));
+        hub.MoveCards([new CanvasCardMove("a", 100, 0), new CanvasCardMove("b", 100, 0)]);
+        store.Change(data => data.Canvas.Cards.Remove("b"));
+
+        hub.Undo(NOW);
+
+        Assert.Equal(0, At("a").X);
+        Assert.False(hub.Board().Cards.ContainsKey("b"));
+    }
+
+    [Fact]
+    public void ADockedCardsSpotIsTheOneKeptForWhenHeIsUndocked()
+    {
+        var data = new StoreData();
+        data.Canvas.Parked["master"] = new CanvasPoint { X = 900, Y = 900 };
+
+        GridUndo.Apply(CanvasEdit.Of("moved back", cards: [new CardSpot("master", 10, 20, 1)]), data);
+
+        Assert.False(data.Canvas.Cards.ContainsKey("master"));
+        Assert.Equal(10, data.Canvas.Parked["master"].X);
+    }
+
+    [Fact]
+    public void AMoveGoesOnWithTheCardWhenItsWindowStartsAnotherSession()
+    {
+        var undo = new GridUndo();
+        undo.Remember(CanvasEdit.Of("moved back", cards: [new CardSpot("old", 10, 20, 1)], pins: [new CardPin("old", true)]));
+        undo.Rekey("old", "new");
+        var data = new StoreData();
+        data.Canvas.Cards["new"] = new CanvasPoint { X = 500, Y = 500 };
+        data.Marks["new"] = new AgentMark();
+
+        GridUndo.Apply((CanvasEdit)undo.TakeLast(_ => true)!, data);
+
+        Assert.Equal(10, data.Canvas.Cards["new"].X);
+        Assert.True(data.Marks["new"].Pinned);
+    }
+
+    [Fact]
+    public void ClosesAndLayoutEditsShareOneHistory()
+    {
+        var undo = new GridUndo();
+        undo.Remember(new RemovedCard("a", "agent a", 1, false, null, 0, false));
+        undo.Remember(CanvasEdit.Of("moved back", cards: [new CardSpot("b", 0, 0, 1)]));
+        undo.Remember(new DeletedCategory(new CanvasCategory { Id = "box" }, 0));
+
+        Assert.IsType<DeletedCategory>(undo.TakeLast(_ => true));
+        Assert.IsType<CanvasEdit>(undo.TakeLast(_ => true));
+        Assert.IsType<RemovedCard>(undo.TakeLast(_ => true));
+    }
+
+    [Fact]
+    public void ACardCtrlZBroughtBackStaysRedoableWhileItIsOnTheCanvas()
+    {
+        var undo = new GridUndo();
+        undo.Undone(new ShownCard("a", "agent a"));
+
+        undo.Forget(["a"]);
+
+        Assert.IsType<ShownCard>(undo.TakeLastRedo(_ => true));
     }
 }

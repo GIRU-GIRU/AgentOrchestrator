@@ -46,7 +46,12 @@ public static partial class Composer
             return NOT_SHOWING;
         }
 
-        return kind == AgentKind.Claude ? ReadClaude(screen) : ReadCodex(screen);
+        return kind switch
+        {
+            AgentKind.Claude => ReadClaude(screen),
+            AgentKind.Codex => ReadCodex(screen),
+            _ => NOT_SHOWING,
+        };
     }
 
     /// <summary>
@@ -144,7 +149,7 @@ public sealed record RenameResult(bool IsSent, string How);
 
 /// <summary>
 /// F2 on a card: <c>/rename</c> typed into the agent's own console, so the session records its own name and the card's title follows from
-/// that record. Both CLIs run the command at once even mid-turn (Claude Code marks it immediate, and Codex does the same), so a working
+/// that record. Both CLIs run the command at once even mid-turn (Claude Code marks it immediate; measured on Codex 0.166), so a working
 /// agent is typed into as well.
 /// </summary>
 public static class AgentRename
@@ -184,6 +189,11 @@ public static class AgentRename
             return new(false, "an Astra's card is named after its channel, so a new name would never show");
         }
 
+        if (agent.Kind == AgentKind.Antigravity)
+        {
+            return new(false, Delivery.NOT_FOR_NEON + ": run /rename in that window");
+        }
+
         var delivery = Delivery.Plan(agent, hasInboxOwner: false);
         if (delivery.Route == DeliveryRoute.Console)
         {
@@ -207,7 +217,7 @@ public static class AgentRename
 
     /// <summary>
     /// Codex's composer opens a picker on a word starting with @ or $, and Enter then takes the picker instead of the command. It also
-    /// loses a character outside the 16-bit range typed as two key events (Claude Code keeps both). A name that would make the
+    /// loses a character outside the 16-bit range typed as two key events (Claude Code keeps both, measured). A name that would make the
     /// card pass for the Master Agent or an Astra is refused for what the manager would then do with that card.
     /// </summary>
     public static RenameName CleanName(AgentKind kind, string? typed)

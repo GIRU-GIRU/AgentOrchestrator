@@ -1,5 +1,6 @@
 /* One colour, one meaning, everywhere: the cards' scheme is the source. Green working or success, red needs you or failure,
-   yellow asked, orange queued, purple testing or the editor, blue building, pink coding, grey tools, cyan token use.
+   yellow asked, orange queued, turquoise waiting on you to test, purple testing or the editor, blue building, pink coding,
+   grey tools, cyan token use.
    Anything that is not one of those is --accent, so page chrome can never read as an agent's state. */
 :root {
     --bg: #0c0d11;
@@ -16,6 +17,7 @@
     --red: #ff5d6c;
     --yellow: #f2c94c;
     --orange: #ff9f43;
+    --turquoise: #2ee6c9;
     --cyan: #47c9e5;
     --editor: #b44dff;
     --master: #4fd8ff;
@@ -24,12 +26,15 @@
     --accent: #9fb4d4;
     --claude: #d97757;
     --codex: #ededed;
+    /* Neon's (the Antigravity CLI's) maker colour is not picked yet: until then it is the text grey, no hue. */
+    --antigravity: var(--text);
     --think: var(--green);
     --code: var(--pink);
     --test: var(--editor);
     --build: var(--blue);
     --tools: #8794ab;
     --lane: var(--orange);
+    --await-test: var(--turquoise);
     --font: "Cascadia Mono", "Cascadia Code", "JetBrains Mono", Consolas, monospace;
     --ui: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     --ease: cubic-bezier(.2, .8, .2, 1);
@@ -92,6 +97,7 @@ button {
 .s-input { --c: var(--red); }
 .s-asked { --c: var(--yellow); }
 .s-lane { --c: var(--orange); }
+.s-await-test { --c: var(--await-test); }
 .s-editor { --c: var(--editor); }
 .s-idle,
 .s-paused,
@@ -199,8 +205,6 @@ button {
     width: 260px;
 }
 
-
-
 .error {
     margin-top: 4px;
     color: var(--red);
@@ -229,6 +233,63 @@ button {
 .mini:disabled {
     opacity: .5;
     cursor: wait;
+}
+
+/* The one action in the top bar, so it is big and raised like a real button; purple because it is the editor's colour. Its negative
+   margin keeps the bar's height. */
+.editor-launch {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font: 700 13px/1 var(--ui);
+    letter-spacing: .06em;
+    padding: 6px 16px 6px 10px;
+    margin: -6px 0;
+    border-radius: 7px;
+    border: 1px solid color-mix(in srgb, var(--editor) 55%, #000);
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--editor) 30%, var(--panel2)), color-mix(in srgb, var(--editor) 14%, var(--panel)));
+    color: color-mix(in srgb, var(--editor) 70%, var(--bright));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 2px 0 rgba(0, 0, 0, .55);
+    cursor: default;
+    transition: filter .15s, box-shadow .15s, transform .08s;
+}
+
+.unreal-icon {
+    width: 20px;
+    height: 20px;
+    flex: none;
+}
+
+.editor-launch-launch {
+    border-color: color-mix(in srgb, var(--editor) 60%, #000);
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--editor) 82%, #fff), var(--editor) 55%, color-mix(in srgb, var(--editor) 78%, #000));
+    color: #fff;
+    text-shadow: 0 1px 0 rgba(0, 0, 0, .35);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 2px 0 color-mix(in srgb, var(--editor) 40%, #000), 0 0 22px -4px color-mix(in srgb, var(--editor) 80%, transparent);
+    cursor: pointer;
+}
+
+.editor-launch-launch:hover {
+    filter: brightness(1.12);
+}
+
+.editor-launch-launch:active {
+    transform: translateY(2px);
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, .35), 0 0 0 color-mix(in srgb, var(--editor) 40%, #000);
+}
+
+.editor-launch-opening {
+    cursor: wait;
+}
+
+.editor-launch-opening .unreal-icon {
+    animation: spin 1.6s linear infinite;
+}
+
+.editor-launch-busy {
+    border-color: var(--line2);
+    background: linear-gradient(to bottom, var(--panel2), var(--panel));
+    color: var(--dim);
 }
 
 .workspace {
@@ -280,7 +341,7 @@ button {
     will-change: transform;
 }
 
-/* feTurbulence repainted through a moving layer is costly, so it sits on a still one. */
+/* feTurbulence repainted through a moving layer cost a third of the frame rate. */
 .canvas-world.canvas-moving .master-arc {
     filter: none;
 }
@@ -317,48 +378,61 @@ button {
     opacity: .16;
 }
 
-/* --z is the canvas zoom, on a rule canvas.js keeps: anything divided by min(z, 1) stays the same size on screen when zoomed out. */
+/* --z is the canvas zoom, on a rule canvas.js keeps: anything divided by min(z, 1) stays the same size on screen when zoomed out.
+   The fill is the tint over the page's own background, opaque, so the dot grid stops at the box. */
 .cat-box {
+    --cat-line: calc(1px / min(var(--z), 1));
+    --cat-radius: calc(10px / min(var(--z), 1));
     position: absolute;
-    border: calc(1px / min(var(--z), 1)) solid color-mix(in srgb, var(--cat) 38%, transparent);
-    border-radius: calc(10px / min(var(--z), 1));
-    background: color-mix(in srgb, var(--cat) 4%, transparent);
+    border: var(--cat-line) solid color-mix(in srgb, var(--cat) 38%, transparent);
+    border-radius: 0 0 var(--cat-radius) var(--cat-radius);
+    background: color-mix(in srgb, var(--cat) 4%, var(--bg));
     cursor: grab;
 }
 
 .agent-canvas[data-far] .cat-box {
-    border-width: calc(2px / var(--z));
+    --cat-line: calc(2px / var(--z));
     border-color: color-mix(in srgb, var(--cat) 85%, transparent);
-    background: color-mix(in srgb, var(--cat) 9%, transparent);
+    background: color-mix(in srgb, var(--cat) 9%, var(--bg));
 }
 
-/* Above the box, not a band across it: a box stays one thin outline and no card ever covers its name. */
+/* The box's dock, on its top edge: the box's own outline, its bottom edge on the box's top border, and an opaque tint a
+   step stronger than the box's. It sits outside the box, and at any zoom a card that pokes above the box or stands in the gap above it is
+   drawn over the dock, never under it; placement keeps clear of it (CanvasLayout.BOX_DOCK_ROOM). Up close it is the box's width and
+   clips, the graphs giving way first. A band across the inside of the box was tried and dropped. */
 .cat-head {
     position: absolute;
-    left: 0;
-    right: 0;
+    left: calc(-1 * var(--cat-line));
+    right: calc(-1 * var(--cat-line));
     bottom: 100%;
     display: flex;
-    align-items: baseline;
-    gap: 0 calc(16px / min(var(--z), 1));
-    padding: 0 calc(2px / min(var(--z), 1)) calc(7px / min(var(--z), 1));
+    align-items: center;
+    gap: 0 calc(14px / min(var(--z), 1));
+    overflow: hidden;
+    padding: calc(3px / min(var(--z), 1)) calc(10px / min(var(--z), 1));
+    border: var(--cat-line) solid color-mix(in srgb, var(--cat) 38%, transparent);
+    border-radius: var(--cat-radius) var(--cat-radius) 0 0;
+    background: color-mix(in srgb, var(--cat) 9%, var(--bg));
     color: var(--bright);
     font-family: var(--ui);
     font-size: calc(14px / min(var(--z), 1));
     font-weight: 600;
     line-height: 1.3;
+    white-space: nowrap;
     cursor: move;
     user-select: none;
 }
 
-/* As wide as what it says, because far out a box can be narrower than its own name. */
+/* Far out a box can be narrower than its own name: the dock keeps at least its widest item, overhanging to the right, and wraps onto a
+   second row only when the box is too narrow for one. Its z-index puts it above every box, so an overhang or the taller far dock reads
+   over a neighbour, and under every card (AgentCard's BASE_Z): at 90000 it covered the cards. */
 .agent-canvas[data-far] .cat-head {
-    right: auto;
-    z-index: 90000;
-    flex-direction: column;
-    align-items: flex-start;
-    width: max-content;
-    max-width: calc(560px / var(--z));
+    z-index: 5;
+    flex-wrap: wrap;
+    min-width: min-content;
+    overflow: visible;
+    border-color: color-mix(in srgb, var(--cat) 85%, transparent);
+    background: color-mix(in srgb, var(--cat) 16%, var(--bg));
     font-size: calc(20px / var(--z));
 }
 
@@ -398,19 +472,92 @@ button {
 
 .cat-stats {
     display: flex;
+    flex: 0 1 auto;
     flex-wrap: nowrap;
     gap: 0 1em;
-    margin-left: auto;
+    min-width: 0;
+    overflow: hidden;
     font-size: .8em;
     font-weight: 400;
     white-space: nowrap;
     color: var(--dim);
 }
 
-.agent-canvas[data-far] .cat-stats {
-    margin-left: 0;
+.agent-canvas[data-far] :is(.cat-stats, .cat-graphs) {
     color: var(--text);
     font-size: .72em;
+}
+
+/* Tokens a minute over the last 40 minutes in cyan, which means token use, and the box's agents by state in the cards' own colours. Flat,
+   no glow and no animation; the strokes are divided by the zoom like the text, since the canvas scales them with everything else. */
+.cat-graphs {
+    display: flex;
+    flex: 0 1000 auto;
+    align-items: center;
+    gap: 0 .6em;
+    min-width: 0;
+    overflow: hidden;
+    font-size: .8em;
+    font-weight: 400;
+}
+
+.cat-states {
+    display: flex;
+    flex: none;
+    gap: max(1px, .12em);
+    width: 4.5em;
+    height: .5em;
+    overflow: hidden;
+    border-radius: .25em;
+}
+
+.cat-seg {
+    flex-basis: 0;
+    min-width: .3em;
+    background: var(--c);
+}
+
+.cat-spark {
+    flex: none;
+    width: 7em;
+    height: 1.4em;
+    color: var(--dim);
+}
+
+.cat-spark.live {
+    color: var(--cyan);
+}
+
+.cat-spark-area {
+    fill: currentColor;
+    fill-opacity: .16;
+}
+
+.cat-spark-line {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: calc(1.3px / min(var(--z), 1));
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+
+.cat-spark-base {
+    stroke: var(--dim2);
+    stroke-width: calc(1px / min(var(--z), 1));
+    stroke-dasharray: calc(2px / min(var(--z), 1)) calc(3px / min(var(--z), 1));
+    vector-effect: non-scaling-stroke;
+}
+
+.cat-rate {
+    flex: none;
+    min-width: 4.5ch;
+    color: var(--dim);
+    font-variant-numeric: tabular-nums;
+}
+
+.cat-rate.live {
+    color: var(--cyan);
+    font-weight: 600;
 }
 
 .cat-stat b {
@@ -428,6 +575,8 @@ button {
 .cs-claude b { color: var(--claude); }
 
 .cs-codex b { color: var(--codex); }
+
+.cs-antigravity b { color: var(--antigravity); }
 
 .cat-past {
     display: flex;
@@ -530,6 +679,13 @@ button {
     --line2: #2c333f;
 }
 
+.card[data-kind="Antigravity"] {
+    --radius: 7px;
+    --surface: color-mix(in srgb, #0d0f14, #c9a24a calc(var(--gold) * 8%));
+    --line: #202530;
+    --line2: #2d3340;
+}
+
 .card[data-kind="Codex"] .card-head {
     margin-bottom: 9px;
     border-bottom: 1px solid var(--line);
@@ -537,7 +693,8 @@ button {
 }
 
 /* Which agent a card is: its maker's mark in its maker's colour, Claude's coral and OpenAI's white, kept subtle: an icon and a colour,
-   no words. They mean the kind and nothing else, so they are never a border, a corner or a badge. */
+   no words.
+   They mean the kind and nothing else, so they are never a border, a corner or a badge. */
 .kind-icon {
     flex: none;
     width: 1em;
@@ -553,6 +710,10 @@ button {
     color: var(--codex);
 }
 
+.kind-antigravity {
+    color: var(--antigravity);
+}
+
 .legend .kind-icon {
     width: 13px;
     height: 13px;
@@ -566,6 +727,10 @@ button {
 
 .card[data-kind="Codex"] {
     --brand: var(--codex);
+}
+
+.card[data-kind="Antigravity"] {
+    --brand: var(--antigravity);
 }
 
 .card.master-card[data-kind] {
@@ -595,7 +760,7 @@ button {
     pointer-events: none;
 }
 
-.agent-canvas[data-far] .canvas-world .card:is(.s-working, .s-editor, .s-input, .s-asked, .s-lane) .far-mark {
+.agent-canvas[data-far] .canvas-world .card:is(.s-working, .s-editor, .s-input, .s-await-test, .s-asked, .s-lane) .far-mark {
     background: color-mix(in srgb, color-mix(in srgb, var(--surface), var(--c) 24%) 78%, transparent);
 }
 
@@ -606,7 +771,18 @@ button {
 
 .fm-icons {
     display: flex;
+    align-items: center;
+    max-width: 100%;
     gap: min(calc(8px / var(--z)), 24px);
+}
+
+/* The model beside the maker's mark, in the maker's colour, so Fable and Opus tell apart at the farthest zoom. */
+.fm-model {
+    min-width: 0;
+    overflow: hidden;
+    font: 800 min(calc(14px / var(--z)), 50px)/1.1 var(--ui);
+    white-space: nowrap;
+    text-overflow: ellipsis;
 }
 
 .agent-canvas[data-far] .canvas-world .far-mark svg {
@@ -797,6 +973,15 @@ button {
     animation: alarm 1.8s ease-in-out infinite;
 }
 
+.card.s-await-test {
+    border-color: var(--await-test);
+}
+
+/* It waits on the user, so it pulses like red. */
+.s-await-test > .glow {
+    animation: await-test 1.8s ease-in-out infinite;
+}
+
 .card.s-asked {
     border-color: var(--yellow);
 }
@@ -870,6 +1055,64 @@ body.dragging-card * {
 
 .card.selected {
     box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px var(--bright);
+}
+
+/* The Shift selection: --accent, page chrome, so it never reads as a state, on a ring of its own outside the card
+   and the keyboard's white one. --z (canvas.js's zoom rule) keeps it the same width on screen far out, where boxing happens. */
+.am-pick-ring {
+    display: none;
+    position: absolute;
+    inset: min(calc(-8px / var(--z)), -8px);
+    z-index: 4;
+    border: min(calc(2px / var(--z)), 10px) solid var(--accent);
+    border-radius: calc(var(--radius) + min(calc(8px / var(--z)), 40px));
+    box-shadow: 0 0 min(calc(14px / var(--z)), 60px) color-mix(in srgb, var(--accent) 45%, transparent);
+    pointer-events: none;
+}
+
+.card.am-picked > .am-pick-ring {
+    display: block;
+}
+
+.card[data-am-boxing]:not(.am-picked) > .am-pick-ring {
+    display: block;
+    border-style: dashed;
+    box-shadow: none;
+    opacity: .8;
+}
+
+.am-select-band {
+    display: none;
+    position: absolute;
+    z-index: 20;
+    border: 1px solid var(--accent);
+    background: color-mix(in srgb, var(--accent) 9%, transparent);
+    pointer-events: none;
+}
+
+body.canvas-selecting,
+body.canvas-selecting * {
+    cursor: crosshair !important;
+    user-select: none;
+}
+
+.am-pick-names {
+    max-height: 40vh;
+    overflow-y: auto;
+    padding: 0 10px 4px;
+}
+
+.am-pick-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--bright);
+    white-space: nowrap;
+}
+
+.am-pick-note {
+    padding: 0 10px 4px;
+    color: var(--dim);
 }
 
 .card.pinned::before {
@@ -1170,6 +1413,11 @@ body.dragging-card * {
     color: #1b1206;
 }
 
+.card.s-await-test .badge {
+    background: var(--await-test);
+    color: #04201b;
+}
+
 .card.s-editor .badge {
     background: var(--editor);
     color: #14061f;
@@ -1185,6 +1433,32 @@ body.dragging-card * {
     display: flex;
     gap: 6px;
     align-items: baseline;
+}
+
+/* The reasoning effort beside the model: neutral, one look for every
+   level, since a colour per level would read as a state. */
+.effort-tag {
+    align-self: center;
+    padding: 0 6px;
+    border: 1px solid var(--line2);
+    border-radius: 3px;
+    color: var(--text);
+    font-size: 10.5px;
+    line-height: 15px;
+    letter-spacing: .04em;
+}
+
+/* A row of its own under the model, so it never squeezes the model name (Fable or Opus) out of the far view. */
+.fm-effort {
+    flex: none;
+    max-width: 100%;
+    overflow: hidden;
+    padding: 0 min(calc(5px / var(--z)), 18px);
+    border: min(calc(1px / var(--z)), 4px) solid var(--line2);
+    border-radius: min(calc(4px / var(--z)), 14px);
+    color: var(--text);
+    font: 700 min(calc(11px / var(--z)), 40px)/1.3 var(--ui);
+    white-space: nowrap;
 }
 
 .surface {
@@ -1237,8 +1511,6 @@ body.dragging-card * {
     stroke-dasharray: 2 3;
     vector-effect: non-scaling-stroke;
 }
-
-
 
 .rate {
     flex: none;
@@ -1314,6 +1586,21 @@ body.dragging-card * {
     inset: -2px;
     border-radius: 50%;
     border: 2px solid var(--red);
+    animation: ping 1.4s cubic-bezier(0, 0, .2, 1) infinite;
+}
+
+.c-s-await-test .c-face {
+    background: var(--await-test);
+    color: #04201b;
+    box-shadow: 0 0 10px color-mix(in srgb, var(--await-test) 70%, transparent);
+}
+
+.c-s-await-test .c-face::after {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: 50%;
+    border: 2px solid var(--await-test);
     animation: ping 1.4s cubic-bezier(0, 0, .2, 1) infinite;
 }
 
@@ -1504,8 +1791,6 @@ body.dragging-card * {
     margin-top: 6px;
 }
 
-
-
 .status {
     height: 18px;
     margin: 5px 0 3px;
@@ -1523,8 +1808,6 @@ body.dragging-card * {
     overflow: hidden;
     text-overflow: ellipsis;
 }
-
-
 
 .blink {
     animation: blink 1s steps(2) infinite;
@@ -1623,6 +1906,120 @@ body.dragging-card * {
 .task {
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+/* A card's subagents, docked on its right edge as tabs. They sit in the gap between cards (CanvasLayout.CARD_GAP); running is green as working is, finished dim. */
+.sub-dock {
+    position: absolute;
+    top: 44px;
+    left: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.sub-tab {
+    appearance: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    width: 19px;
+    height: 84px;
+    padding: 5px 0;
+    margin: 0;
+    overflow: hidden;
+    border: 1px solid var(--line2);
+    border-left: none;
+    border-radius: 0 var(--radius) var(--radius) 0;
+    background: var(--surface);
+    color: var(--dim);
+    font: 600 10px/1 var(--ui);
+    cursor: pointer;
+    transition: border-color .2s, color .2s, background .2s;
+}
+
+.sub-tab.live {
+    border-color: color-mix(in srgb, var(--green) 55%, var(--line));
+    color: var(--text);
+}
+
+.sub-tab.live .sub-tab-mark {
+    color: var(--green);
+}
+
+.sub-tab:hover,
+.sub-tab.open {
+    border-color: var(--accent);
+    color: var(--bright);
+    background: color-mix(in srgb, var(--surface), var(--accent) 10%);
+}
+
+.sub-tab-mark {
+    flex: none;
+    font-size: 9px;
+}
+
+.sub-tab-text {
+    writing-mode: vertical-rl;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-height: 0;
+}
+
+.sub-tab.more {
+    height: auto;
+    padding: 5px 0;
+    cursor: default;
+    writing-mode: vertical-rl;
+}
+
+.agent-canvas[data-far] .sub-dock {
+    display: none;
+}
+
+.sub-pop {
+    position: fixed;
+    z-index: 30;
+    width: min(440px, calc(100vw - 16px));
+    max-height: min(60vh, 520px);
+    overflow-y: auto;
+    background: var(--panel2);
+    border: 1px solid var(--line2);
+    box-shadow: 0 14px 44px rgba(0, 0, 0, .6);
+    padding: 4px 0 8px;
+    transform-origin: top left;
+    animation: menu-in .16s var(--ease);
+    cursor: default;
+}
+
+.sub-pop-title {
+    padding: 0 10px 4px;
+    color: var(--bright);
+    font: 600 13px/1.35 var(--ui);
+}
+
+.sub-pop-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 2px 10px;
+    font-size: 11px;
+}
+
+.sub-pop-row .live {
+    color: var(--green);
+}
+
+.sub-pop-said {
+    margin: 6px 10px 0;
+    padding: 6px 8px;
+    border-left: 2px solid var(--line2);
+    color: var(--text);
+    font: 12px/1.45 var(--ui);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 .xmark {
@@ -2278,6 +2675,11 @@ body.dragging-card * {
     50% { box-shadow: 0 0 22px 0 rgba(255, 93, 108, .32), inset 0 0 24px rgba(255, 93, 108, .07); }
 }
 
+@keyframes await-test {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(46, 230, 201, 0); }
+    50% { box-shadow: 0 0 22px 0 rgba(46, 230, 201, .32), inset 0 0 24px rgba(46, 230, 201, .07); }
+}
+
 @keyframes asked {
     0%, 100% { box-shadow: 0 0 0 0 rgba(242, 201, 76, 0); }
     50% { box-shadow: 0 0 18px 0 rgba(242, 201, 76, .22); }
@@ -2754,6 +3156,11 @@ body.dragging-card * {
     color: var(--red);
 }
 
+/* The skin picked in the header's skin menu. */
+.menu-item.am-skin-current .caret {
+    color: var(--accent);
+}
+
 @keyframes armed {
     50% { background: color-mix(in srgb, var(--red) 34%, var(--panel2)); }
 }
@@ -2992,7 +3399,7 @@ body.dragging-card * {
     100% { transform: none; }
 }
 
-/* Bright for the first third, so it is seen before the raised window takes the eye. */
+/* Bright for the first third, so it is seen before the raised window takes the eye (the old curve was at a quarter of its opacity by 200 ms). */
 @keyframes launch-ring {
     0% { transform: translate(-50%, -50%) scale(0); opacity: 1; }
     45% { transform: translate(-50%, -50%) scale(.75); opacity: .9; }
@@ -3252,3 +3659,1112 @@ body.dragging-card * {
     overflow: hidden;
     text-overflow: ellipsis;
 }
+
+/* The SFX recorder (SfxPanel.razor, sfx.js). Recording is --accent, not red: red means an agent needs you. */
+.sfx-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(4, 6, 10, .62);
+    animation: fade-in .2s var(--ease);
+}
+
+.sfx-panel {
+    width: min(1320px, calc(100vw - 32px));
+    height: min(900px, calc(100vh - 40px));
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    border: 1px solid var(--line2);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .65);
+}
+
+.sfx-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+}
+
+.sfx-device {
+    max-width: 340px;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--line2);
+    font: inherit;
+    font-size: 11.5px;
+    padding: 1px 4px;
+}
+
+.sfx-device:focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+.sfx-meter {
+    width: 240px;
+    height: 16px;
+    flex: none;
+}
+
+.sfx-error {
+    padding: 5px 12px;
+    color: var(--red);
+    border-bottom: 1px solid var(--line);
+    white-space: normal;
+}
+
+.sfx-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+}
+
+.sfx-takes {
+    width: 250px;
+    flex: none;
+    overflow-y: auto;
+    padding: 8px;
+    border-right: 1px solid var(--line);
+}
+
+.sfx-section-title {
+    color: var(--accent);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    margin: 0 4px 5px;
+}
+
+/* The takes list, drawn like the canvas's category boxes: a character is a box with a thin outline and a header one tint
+   step stronger, its count a pill; a folder is the same hue a step fainter, with a guide line down its takes; a take is one
+   quiet line. Every tint is a step of --accent, the recorder's own colour, so nothing here reads as an agent's state. The
+   open group (where the next take goes) is the strongest step with an accent bar; the loaded take has the bar too. */
+.sfx-take-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    column-gap: 6px;
+    padding: 2px 4px 2px 8px;
+    cursor: pointer;
+}
+
+.sfx-take-row:hover {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.sfx-take-row.current {
+    background: color-mix(in srgb, var(--accent) 17%, transparent);
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.sfx-take-row.trashed {
+    opacity: .6;
+    cursor: default;
+}
+
+.sfx-take-when {
+    min-width: 0;
+    color: var(--text);
+    font-size: 11.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sfx-take-row.current .sfx-take-when {
+    color: var(--bright);
+}
+
+.sfx-take-meta {
+    color: var(--dim);
+    font-size: 10.5px;
+    white-space: nowrap;
+}
+
+.sfx-take-delete,
+.sfx-take-restore {
+    background: none;
+    border: 1px solid transparent;
+    color: var(--dim);
+    cursor: pointer;
+    font-size: 11px;
+    padding: 0 4px;
+}
+
+.sfx-take-delete {
+    visibility: hidden;
+}
+
+.sfx-take-row:hover .sfx-take-delete,
+.sfx-take-delete.armed {
+    visibility: visible;
+}
+
+.sfx-take-delete:hover,
+.sfx-take-delete.armed {
+    color: var(--red);
+    border-color: var(--red);
+}
+
+.sfx-take-restore {
+    grid-column: 2 / span 2;
+    color: var(--accent);
+}
+
+.sfx-take-none {
+    padding: 2px 8px;
+    font-size: 11px;
+    font-style: italic;
+}
+
+.sfx-trash-toggle {
+    background: none;
+    border: none;
+    color: var(--accent);
+    margin-top: 6px;
+    padding: 6px 6px 2px;
+    cursor: pointer;
+    font-size: 11px;
+}
+
+.sfx-takes-head {
+    display: flex;
+    align-items: center;
+    margin: 0 2px 6px;
+}
+
+.sfx-takes-head .sfx-section-title {
+    margin: 0;
+}
+
+.sfx-add {
+    background: none;
+    border: 1px solid var(--line2);
+    color: var(--text);
+    cursor: pointer;
+    font: inherit;
+    font-size: 10.5px;
+    padding: 0 6px;
+}
+
+.sfx-add:hover {
+    color: var(--bright);
+    border-color: var(--accent);
+}
+
+.sfx-group.drop {
+    outline: 1px dashed var(--accent);
+    outline-offset: -1px;
+}
+
+.sfx-group.character,
+.sfx-group.unfiled {
+    margin-bottom: 6px;
+    border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--accent) 3%, var(--panel));
+    overflow: hidden;
+}
+
+.sfx-group.unfiled {
+    border-color: var(--line2);
+    background: var(--panel);
+}
+
+.sfx-group.character > :last-child:not(.sfx-group-row),
+.sfx-group.unfiled > :last-child:not(.sfx-group-row) {
+    margin-bottom: 3px;
+}
+
+.sfx-group.folder {
+    margin: 2px 0 0 6px;
+}
+
+/* A take filed straight in a character sits level with the folder names, its siblings; a folder's takes sit a step deeper,
+   behind a guide line down from the folder's caret. */
+.sfx-group.character > .sfx-take-row,
+.sfx-group.unfiled > .sfx-take-row {
+    margin-left: 6px;
+    padding-left: 23px;
+}
+
+.sfx-group.folder > .sfx-take-row,
+.sfx-group.folder > .sfx-take-none {
+    margin-left: 12px;
+    padding-left: 20px;
+    border-left: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.sfx-group-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    padding: 2px 4px 2px 6px;
+    cursor: pointer;
+}
+
+.sfx-group.character > .sfx-group-row {
+    padding: 4px 4px 4px 6px;
+    background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+}
+
+.sfx-group.character > .sfx-group-row:not(:last-child) {
+    border-bottom: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.sfx-group.unfiled > .sfx-group-row {
+    padding: 4px 4px 4px 6px;
+    background: var(--panel2);
+}
+
+.sfx-group.unfiled > .sfx-group-row:not(:last-child) {
+    border-bottom: 1px solid var(--line);
+}
+
+.sfx-group.folder > .sfx-group-row {
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.sfx-group.character > .sfx-group-row:hover {
+    background: color-mix(in srgb, var(--accent) 18%, var(--panel));
+}
+
+.sfx-group.unfiled > .sfx-group-row:hover {
+    background: color-mix(in srgb, var(--accent) 8%, var(--panel2));
+}
+
+.sfx-group.folder > .sfx-group-row:hover {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.sfx-group > .sfx-group-row.open {
+    background: color-mix(in srgb, var(--accent) 26%, var(--panel));
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.sfx-caret {
+    flex: none;
+    width: 12px;
+    background: none;
+    border: none;
+    color: color-mix(in srgb, var(--accent) 60%, var(--dim));
+    cursor: pointer;
+    padding: 0;
+    font-size: 10px;
+}
+
+.sfx-group-name {
+    flex: 1;
+    min-width: 0;
+    color: color-mix(in srgb, var(--accent) 65%, var(--text));
+    font-size: 11.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sfx-group.character > .sfx-group-row .sfx-group-name {
+    color: var(--bright);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+
+.sfx-group.unfiled > .sfx-group-row .sfx-group-name {
+    color: var(--dim);
+}
+
+.sfx-group-row.open .sfx-group-name {
+    color: var(--bright);
+}
+
+.sfx-group-count {
+    color: var(--dim);
+    font-size: 10.5px;
+}
+
+.sfx-group.character > .sfx-group-row .sfx-group-count,
+.sfx-group.unfiled > .sfx-group-row .sfx-group-count {
+    min-width: 1.8em;
+    padding: 0 .5em;
+    border-radius: 1em;
+    background: color-mix(in srgb, var(--accent) 30%, transparent);
+    color: var(--bright);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.55;
+    text-align: center;
+}
+
+.sfx-group.unfiled > .sfx-group-row .sfx-group-count {
+    background: var(--line2);
+    color: var(--text);
+}
+
+.sfx-group-tools {
+    display: none;
+    gap: 2px;
+}
+
+.sfx-group-row:hover .sfx-group-tools,
+.sfx-group-row:has(.armed) .sfx-group-tools {
+    display: flex;
+}
+
+.sfx-group-tools button {
+    background: none;
+    border: 1px solid transparent;
+    color: var(--dim);
+    cursor: pointer;
+    font-size: 11px;
+    padding: 0 4px;
+}
+
+.sfx-group-tools button:hover {
+    color: var(--bright);
+    border-color: var(--line2);
+}
+
+.sfx-group-tools button.armed {
+    color: var(--red);
+    border-color: var(--red);
+}
+
+.sfx-name-box {
+    display: block;
+    box-sizing: border-box;
+    width: calc(100% - 8px);
+    margin: 3px 4px;
+    background: var(--bg2);
+    color: var(--bright);
+    border: 1px solid var(--accent);
+    font: inherit;
+    font-size: 11.5px;
+    padding: 2px 6px;
+}
+
+.sfx-name-box.in-folder {
+    width: calc(100% - 22px);
+    margin-left: 18px;
+}
+
+.sfx-name-box:focus {
+    outline: none;
+}
+
+.sfx-rec-into {
+    max-width: 220px;
+    color: var(--dim);
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sfx-take-name {
+    flex: 0 1 140px;
+    min-width: 100px;
+    background: transparent;
+    color: var(--bright);
+    border: 1px solid transparent;
+    border-bottom-color: var(--line2);
+    font: inherit;
+    font-size: 12px;
+    padding: 2px 6px;
+}
+
+.sfx-take-name:hover {
+    border-color: var(--line2);
+}
+
+.sfx-take-name:focus {
+    outline: none;
+    border-color: var(--accent);
+    background: var(--bg2);
+}
+
+.sfx-take-name::placeholder {
+    color: var(--dim);
+    font-style: italic;
+}
+
+.sfx-place {
+    max-width: 160px;
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--line2);
+    font: inherit;
+    font-size: 11.5px;
+    padding: 1px 4px;
+}
+
+.sfx-main {
+    flex: 1;
+    min-width: 0;
+    overflow-y: auto;
+    padding: 10px 14px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.sfx-transport,
+.sfx-clips,
+.sfx-play,
+.sfx-export,
+.sfx-exported {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+
+.sfx-rec {
+    background: transparent;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    padding: 3px 14px;
+    font: inherit;
+    font-weight: 700;
+    letter-spacing: .04em;
+    cursor: pointer;
+    transition: background .2s, color .2s;
+}
+
+.sfx-rec:hover {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--bright);
+}
+
+.sfx-rec.on {
+    background: var(--accent);
+    color: var(--bg);
+    animation: sfx-rec-pulse 1.2s ease-in-out infinite;
+}
+
+.sfx-rec.on .dim {
+    color: var(--bg);
+}
+
+.sfx-rec:disabled {
+    opacity: .4;
+    cursor: default;
+}
+
+@keyframes sfx-rec-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+    50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 0%, transparent); }
+}
+
+.sfx-take-title {
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
+.sfx-take-wave {
+    width: 100%;
+    height: 132px;
+    flex: none;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    touch-action: none;
+}
+
+.sfx-out-wave {
+    width: 100%;
+    height: 90px;
+    flex: none;
+    background: var(--bg);
+    border: 1px solid var(--line);
+}
+
+.sfx-clip {
+    background: transparent;
+    border: 1px solid var(--line2);
+    color: var(--text);
+    padding: 0 7px;
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.sfx-clip:hover,
+.sfx-clip.on {
+    border-color: var(--accent);
+    color: var(--bright);
+}
+
+.sfx-clip.on {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.sfx-hint {
+    font-size: 11px;
+}
+
+.sfx-go {
+    padding: 3px 14px;
+    background: var(--accent);
+    color: var(--bg);
+    border: 1px solid var(--accent);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.sfx-go.on {
+    background: transparent;
+    color: var(--bright);
+}
+
+.sfx-go:disabled {
+    opacity: .4;
+    cursor: default;
+}
+
+.sfx-go-key {
+    opacity: .6;
+    font-weight: 400;
+}
+
+.sfx-stats {
+    color: var(--dim);
+    font-size: 11px;
+}
+
+.sfx-stats.bad {
+    color: var(--red);
+}
+
+.sfx-knobs {
+    column-width: 240px;
+    column-gap: 22px;
+    padding: 8px 0 4px;
+    border-top: 1px solid var(--line);
+}
+
+.sfx-knob-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    break-inside: avoid;
+    padding-bottom: 10px;
+}
+
+.sfx-knob {
+    display: grid;
+    grid-template-columns: 74px 1fr 62px;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    cursor: default;
+}
+
+.sfx-knob-name {
+    color: var(--text);
+    white-space: nowrap;
+}
+
+.sfx-knob-value {
+    color: var(--dim);
+    text-align: right;
+    white-space: nowrap;
+    font-size: 11px;
+}
+
+.sfx-range {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 14px;
+    background: transparent;
+    cursor: pointer;
+    margin: 0;
+}
+
+.sfx-range::-webkit-slider-runnable-track {
+    height: 1px;
+    background: var(--line2);
+}
+
+.sfx-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 9px;
+    height: 9px;
+    margin-top: -4px;
+    background: var(--bg);
+    border: 1px solid var(--accent);
+    transition: background .15s;
+}
+
+.sfx-range:hover::-webkit-slider-thumb,
+.sfx-range:focus::-webkit-slider-thumb {
+    background: var(--accent);
+}
+
+.sfx-range:focus {
+    outline: none;
+}
+
+.sfx-switch {
+    align-self: flex-start;
+    background: none;
+    border: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 11.5px;
+    padding: 1px 0;
+    cursor: pointer;
+}
+
+.sfx-switch-box {
+    color: var(--dim);
+}
+
+.sfx-switch.on .sfx-switch-box {
+    color: var(--accent);
+}
+
+.sfx-export {
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+}
+
+.sfx-name {
+    width: 220px;
+    padding: 3px 8px;
+    background: var(--bg);
+    color: var(--bright);
+    border: 1px solid var(--line2);
+    font: inherit;
+}
+
+.sfx-name:focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+.sfx-next {
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
+.sfx-file {
+    background: none;
+    border: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: 11.5px;
+    padding: 0;
+    cursor: pointer;
+    text-decoration: underline dotted;
+}
+
+.sfx-file:hover {
+    color: var(--bright);
+}
+
+.sfx-keys {
+    font-size: 10.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
+.sfx-describe,
+.sfx-variations input {
+    background: var(--bg);
+    color: var(--bright);
+    border: 1px solid var(--line2);
+    font: inherit;
+    font-size: 11.5px;
+    padding: 1px 6px;
+}
+
+.sfx-describe {
+    flex: 1;
+    min-width: 0;
+    padding: 5px 10px;
+    font-size: 12.5px;
+}
+
+.sfx-describe:focus,
+.sfx-variations input:focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+.sfx-variations {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--dim);
+    font-size: 11.5px;
+    white-space: nowrap;
+}
+
+.sfx-variations input {
+    width: 46px;
+}
+
+.sfx-chat {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 10px;
+    min-height: 150px;
+    max-height: 340px;
+    overflow-y: auto;
+    background: var(--bg);
+    border: 1px solid var(--line);
+}
+
+.sfx-chat-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+}
+
+.sfx-chat-head .sfx-section-title {
+    margin: 0;
+}
+
+.sfx-voice-of {
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.sfx-chat-empty {
+    color: var(--dim);
+    font-size: 12px;
+    line-height: 1.8;
+    padding: 4px 2px;
+}
+
+.sfx-chat-empty b,
+.sfx-chat-empty i {
+    color: var(--text);
+}
+
+.sfx-turn {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 4px 6px;
+    border-left: 2px solid transparent;
+}
+
+.sfx-turn.current {
+    border-left-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.sfx-turn.asking {
+    opacity: .75;
+}
+
+.sfx-version {
+    flex: none;
+    min-width: 46px;
+    background: transparent;
+    border: 1px solid var(--line2);
+    color: var(--accent);
+    font: inherit;
+    font-size: 11px;
+    padding: 1px 6px;
+    cursor: pointer;
+}
+
+.sfx-version:hover,
+.sfx-turn.current .sfx-version {
+    border-color: var(--accent);
+    color: var(--bright);
+}
+
+.sfx-version.answer {
+    text-align: center;
+    color: var(--dim);
+    border-style: dashed;
+    cursor: default;
+}
+
+.sfx-original {
+    background: transparent;
+    color: var(--bright);
+    border: 1px solid var(--accent);
+    padding: 3px 12px;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.sfx-original:hover,
+.sfx-original.on {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.sfx-original:disabled {
+    opacity: .4;
+    cursor: default;
+}
+
+.sfx-version.busy {
+    text-align: center;
+    border-style: dashed;
+    cursor: default;
+}
+
+.sfx-turn-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.sfx-said {
+    color: var(--bright);
+}
+
+.sfx-said::before {
+    content: "› ";
+    color: var(--accent);
+}
+
+.sfx-reply {
+    color: var(--text);
+    font-family: var(--ui);
+    font-size: 12.5px;
+}
+
+.sfx-ask {
+    display: flex;
+    gap: 8px;
+}
+
+.sfx-knobs-toggle {
+    align-self: flex-start;
+    background: none;
+    border: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: 11.5px;
+    padding: 2px 0;
+    cursor: pointer;
+}
+
+.sfx-rate {
+    flex: none;
+    display: flex;
+    gap: 4px;
+}
+
+.sfx-like,
+.sfx-dislike {
+    background: transparent;
+    border: 1px solid var(--line2);
+    color: var(--dim);
+    font: inherit;
+    font-size: 11px;
+    width: 24px;
+    padding: 1px 0;
+    cursor: pointer;
+}
+
+.sfx-like:hover,
+.sfx-like.on {
+    color: var(--green);
+    border-color: var(--green);
+}
+
+.sfx-dislike:hover,
+.sfx-dislike.on {
+    color: var(--red);
+    border-color: var(--red);
+}
+
+.sfx-like:disabled,
+.sfx-dislike:disabled {
+    opacity: .4;
+    cursor: default;
+}
+
+.sfx-learned {
+    color: var(--accent);
+    font-size: 11px;
+    margin-top: 2px;
+}
+
+/* What the recorder did for an answer: the files it exported, the game agent it started. */
+.sfx-done {
+    color: var(--text);
+    font-size: 11px;
+    margin-top: 2px;
+    overflow-wrap: anywhere;
+}
+
+.sfx-lessons {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 6px 8px;
+    margin-bottom: 4px;
+    border: 1px dashed var(--line2);
+    font-size: 11.5px;
+}
+
+.sfx-lesson {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.sfx-lesson-text {
+    flex: 1;
+    min-width: 0;
+    color: var(--text);
+}
+
+.sfx-lesson.rule .sfx-lesson-text {
+    color: var(--bright);
+}
+
+.sfx-teach {
+    margin-top: 4px;
+    background: var(--bg2);
+    color: var(--bright);
+    border: 1px solid var(--line2);
+    font: inherit;
+    font-size: 11.5px;
+    padding: 3px 8px;
+}
+
+.sfx-teach:focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+/* The build and sync display under the header (LaneProgressPanel): big and short, so a build or a sync cannot be missed and reads at a glance.
+   --c is its state's colour: blue building, purple syncing (the lane's colour), green done, red failed. The stripes loop forever, so
+   fx.stepLoops steps them. */
+.laneprog {
+    --c: var(--build);
+    margin-top: 8px;
+    padding: 10px 14px;
+    border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+    border-left: 5px solid var(--c);
+    border-radius: 6px;
+    background: linear-gradient(to right, color-mix(in srgb, var(--c) 14%, var(--panel)), var(--panel) 70%);
+    box-shadow: 0 0 24px -10px var(--c);
+}
+
+.laneprog-sync {
+    --c: var(--editor);
+}
+
+.laneprog-ok {
+    --c: var(--green);
+}
+
+.laneprog-fail {
+    --c: var(--red);
+}
+
+.laneprog-head {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    white-space: nowrap;
+}
+
+.laneprog-kind {
+    font: 800 24px/1 var(--ui);
+    letter-spacing: .06em;
+    color: var(--c);
+}
+
+.laneprog-time {
+    font: 600 16px/1 var(--ui);
+    color: var(--text);
+}
+
+.laneprog-pct {
+    font: 800 30px/1 var(--ui);
+    color: var(--c);
+    min-width: 80px;
+    text-align: right;
+}
+
+.laneprog-close {
+    background: none;
+    border: none;
+    color: var(--dim);
+    font: 18px/1 var(--ui);
+    cursor: pointer;
+    padding: 0 2px;
+}
+
+.laneprog-close:hover {
+    color: var(--bright);
+}
+
+.laneprog-track {
+    position: relative;
+    height: 20px;
+    margin-top: 9px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--c) 10%, var(--bg));
+    border: 1px solid color-mix(in srgb, var(--c) 30%, transparent);
+}
+
+.laneprog-fill {
+    height: 100%;
+    border-radius: 10px;
+    background-color: var(--c);
+    background-image: repeating-linear-gradient(-45deg, rgba(255, 255, 255, .22) 0 10px, transparent 10px 20px);
+    background-size: 28.28px 28.28px;
+    box-shadow: 0 0 12px color-mix(in srgb, var(--c) 70%, transparent);
+    transition: width .6s var(--ease);
+}
+
+.laneprog:not(.laneprog-ok):not(.laneprog-fail) .laneprog-fill {
+    animation: laneprog-stripes 1.2s linear infinite;
+}
+
+/* No count: the whole bar moves, at half strength, so it reads as running without claiming how far. */
+.laneprog-unknown .laneprog-fill {
+    opacity: .45;
+}
+
+@keyframes laneprog-stripes {
+    to {
+        background-position: 28.28px 0;
+    }
+}
+
+/* Only a failure says why, in one line. */
+.laneprog-current {
+    margin-top: 6px;
+    color: color-mix(in srgb, var(--red) 60%, var(--bright));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+

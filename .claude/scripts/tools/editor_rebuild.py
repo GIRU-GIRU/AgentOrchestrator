@@ -3,16 +3,29 @@
     python .claude/scripts/tools/editor_rebuild.py [--discard /Game/Path/Asset ...] [--check] [--no-relaunch]
 
 --check     says what a close would do and changes nothing; needs no grant.
---discard   packages to throw away instead of refusing the close: reloaded from disk, or saved when
-            they were never saved, because deleting an unsaved new asset leaves its package dirty.
-            Only ever name work you own, or that its owner told you to discard.
+A close throws away by itself whatever an agent's script left unsaved (dirty_packages.py), your own scripts' included, and
+refuses only over what no script recorded, which may be the user's own work.
+
+--discard   packages to throw away instead of refusing the close, for unsaved work of yours no script recorded (an editor
+            MCP call). A package on disk is reloaded. A map, a package never saved, and one that comes back dirty the
+            moment it is reloaded (a plugin rewrites it from its own data) go with the editor, which is stopped without
+            saving once nothing else unsaved stands in the way: a map is never reloaded, because reloading the open map
+            from Python while the script holds its package fatals the editor with "World Memory Leaks". Only ever name
+            work you own, or that its owner told you to discard.
 --no-relaunch   leaves the editor closed after the build.
 --relaunch-only brings a closed editor back, with no build: the Master Agent's recovery after a crash.
 --restart-only closes and reopens the editor without compiling, with the same PIE/unsaved-work checks.
 
-Exit codes: 0 done, 3 no lane grant, 4 build failed (the editor is back), 5 close refused (unsaved work,
-named on the way out), 6 the editor did not close or did not come back, 7 a PIE is up, 8 no project or engine found.
-A refused close returns at once: nothing waits on an editor that was told no.
+Exit codes: 0 done, 3 no lane grant, 4 build failed (the editor is back if the binaries it had still load, closed
+otherwise), 5 close refused (unsaved work, named on the way out), 6 the editor did not close or did not come back,
+7 a PIE is up, 8 no project or engine found. A refused close returns at once: nothing waits on an editor that was told no.
+
+A failed build can leave the binaries the editor would load unusable: it may have relinked an engine module (on a
+source engine that gives the engine a new BuildId, so every project module reads as built for another engine) or
+deleted a project DLL before its link failed. Launched onto that, the editor stops at "the following modules are
+missing or built with a different engine version, rebuild them?", a dialog that waits for a person. So after a failed
+build the editor comes back only when every module manifest that loaded before the build still matches the engine and
+still has its files.
 
 The project is the single *.uproject in the project root (the folder that holds .claude/), or the file
 ORCH_UPROJECT names; the editor target is <Name>Editor. The engine is UE_ROOT, else the one the project's
@@ -31,11 +44,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 UE_PYTHON = os.path.join(HERE, 'ue_python.py')
 ORCH_CMD = os.path.abspath(os.path.join(HERE, '..', 'orch.cmd'))
+sys.path.insert(0, HERE)
+import dirty_packages  # noqa: E402
 WORK_DIR = os.path.join(ROOT, 'Saved', 'Orchestration', 'editor_rebuild')
 RESTORE_DATA = os.path.join(ROOT, 'Saved', 'Autosaves', 'PackageRestoreData.json')
 NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
 INSTALLS_KEY = 'SOFTWARE\\EpicGames\\Unreal Engine\\'
 BUILDS_KEY = 'Software\\Epic Games\\Unreal Engine\\Builds'
+# A full build fills every core; below normal (inherited by the compilers) keeps the desktop and cursor responsive.
+BUILD_PRIORITY = getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0)
 
 CLOSE_TIMEOUT_SECONDS = 90
 CLOSE_POLL_SECONDS = 1
@@ -102,9 +119,12 @@ EDITOR_TARGET = PROJECT_NAME + 'Editor'
 ENGINE = find_engine(PROJECT) if PROJECT else ''
 EDITOR = os.path.join(ENGINE, 'Binaries', 'Win64', 'UnrealEditor.exe')
 BUILD = os.path.join(ENGINE, 'Build', 'BatchFiles', 'Build.bat')
+ENGINE_MANIFEST = os.path.join(ENGINE, 'Binaries', 'Win64', 'UnrealEditor.modules')
+PROJECT_MANIFEST = os.path.join(ROOT, 'Binaries', 'Win64', 'UnrealEditor.modules')
 UHT_TIMESTAMPS = os.path.join(ROOT, 'Intermediate', 'Build', 'Win64', EDITOR_TARGET, EDITOR_TARGET + '.uhttimestamps')
 
 CLOSE_SCRIPT = '''{marker}
+import json
 import os
 
 import unreal
@@ -114,6 +134,10 @@ SHOULD_CLOSE = {should_close!r}
 
 
 def on_disk(name):
+	# Engine and plugin content (/Niagara/..., /Engine/...) lives outside Content/, so the asset registry says whether it is on disk.
+	if not name.startswith('/Game/'):
+		registry = unreal.AssetRegistryHelpers.get_asset_registry()
+		return bool(registry.get_assets_by_package_name(name, include_only_on_disk_assets=True))
 	relative = name[len('/Game/'):] + '.uasset'
 	return os.path.exists(os.path.join(unreal.SystemLibrary.convert_to_absolute_path(unreal.Paths.project_content_dir()), relative))
 
@@ -130,16 +154,17 @@ else:
 	if SHOULD_CLOSE:
 		for package in list(unreal.EditorLoadingAndSavingUtils.get_dirty_content_packages()):
 			name = package.get_name()
-			if name not in DISCARD:
-				continue
-			if on_disk(name):
+			# A package never saved has nothing to reload: it goes with the editor, below.
+			if name in DISCARD and on_disk(name):
 				# The default mode is interactive, and in it a dirty package is left as it was.
 				unreal.EditorLoadingAndSavingUtils.reload_packages([package], unreal.ReloadPackagesInteractionMode.ASSUME_POSITIVE)
-			else:
-				unreal.EditorLoadingAndSavingUtils.save_packages([package], True)
 	dirty = dirty_packages()
 	print('REBUILD_DIRTY', dirty)
-	if SHOULD_CLOSE and not dirty:
+	maps = [p.get_name() for p in unreal.EditorLoadingAndSavingUtils.get_dirty_map_packages()]
+	print('REBUILD_DIRTY_DETAIL ' + json.dumps([{{'name': name, 'onDisk': on_disk(name), 'map': name in maps}} for name in dirty]))
+	if SHOULD_CLOSE and dirty and all(name in DISCARD for name in dirty):
+		print('REBUILD_REDIRTIED', dirty)
+	elif SHOULD_CLOSE and not dirty:
 		print('REBUILD_CLOSING')
 		unreal.SystemLibrary.quit_editor()
 '''
@@ -153,23 +178,30 @@ def say(text):
 	print(text, flush=True)
 
 
-def has_lane():
+def lane_grant():
+	"""(has the lane, (grant id prefix, owner) or None, the guard's message) from the orchestrator's lane check."""
 	done = subprocess.run([ORCH_CMD, 'guard', '--operation', 'Work'], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors='replace', creationflags=NO_WINDOW)
-	if done.returncode != 0:
-		say((done.stdout + done.stderr).strip()[:300])
-	return done.returncode == 0
+	return done.returncode == 0, dirty_packages.grant_of(done.stdout + done.stderr), (done.stdout + done.stderr).strip()[:300]
 
 
 def powershell_quote(text):
 	return "'%s'" % text.replace("'", "''")
 
 
-def editor_running():
-	"""An editor of this project in this folder: another copy of the project elsewhere on the machine is not ours to close."""
+def editor_processes():
+	"""PowerShell for the editors of this project in this folder: another copy of the project elsewhere on the machine is not ours to close."""
 	pattern = '*%s*%s.uproject*' % (os.path.basename(os.path.dirname(PROJECT)), PROJECT_NAME)
-	query = "@(Get-CimInstance Win32_Process -Filter \"name='UnrealEditor.exe'\" | Where-Object { $_.CommandLine -like %s }).Count" % powershell_quote(pattern)
-	done = subprocess.run(['powershell.exe', '-NoProfile', '-Command', query], capture_output=True, text=True, errors='replace', creationflags=NO_WINDOW)
+	return "Get-CimInstance Win32_Process -Filter \"name='UnrealEditor.exe'\" | Where-Object { $_.CommandLine -like %s }" % powershell_quote(pattern)
+
+
+def editor_running():
+	done = subprocess.run(['powershell.exe', '-NoProfile', '-Command', '@(%s).Count' % editor_processes()], capture_output=True, text=True, errors='replace', creationflags=NO_WINDOW)
 	return done.stdout.strip() not in ('', '0')
+
+
+def stop_editor():
+	subprocess.run(['powershell.exe', '-NoProfile', '-Command', '%s | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }' % editor_processes()],
+		capture_output=True, text=True, errors='replace', creationflags=NO_WINDOW)
 
 
 def run_in_editor(source, name):
@@ -189,7 +221,26 @@ def newest_crash():
 	return max(folders, key=os.path.getmtime) if folders else None
 
 
-def close_editor(discard, check):
+def weigh_dirty(output, current_grant):
+	"""[(package, verdict, why)] for what the close script found unsaved (dirty_packages.verdict), or None if it did not say."""
+	detail = re.search(r'REBUILD_DIRTY_DETAIL (\[.*\])\s*$', output, re.MULTILINE)
+	if not detail:
+		return None
+	records = dirty_packages.load()
+	return [(package['name'],) + dirty_packages.verdict(package, records, current_grant) for package in json.loads(detail.group(1))]
+
+
+def close_editor(discard, check, current_grant=None):
+	weighed = None
+	if not check:
+		# What an ended grant's script left unsaved is thrown away in the same close; anything else still refuses it.
+		looked = run_in_editor(CLOSE_SCRIPT.format(marker='# ORCH: read-only', discard=[], should_close=False), 'close')
+		weighed = weigh_dirty(looked, current_grant) or []
+		left = [name for name, verdict, _ in weighed if verdict == dirty_packages.DISCARD and name not in discard]
+		for name, _, why in weighed:
+			if name in left:
+				say('throwing away %s: %s' % (name, why))
+		discard = list(discard) + left
 	marker = '# ORCH: read-only' if check else '# Closes the shared editor for a build.'
 	output = run_in_editor(CLOSE_SCRIPT.format(marker=marker, discard=discard, should_close=not check), 'close')
 	dirty = re.search(r'REBUILD_DIRTY (\[.*?\])', output)
@@ -197,11 +248,29 @@ def close_editor(discard, check):
 		say('REFUSED: a PIE is up')
 		return EXIT_PIE
 	if check:
+		weighed = weigh_dirty(output, current_grant)
 		say('editor state: ' + (dirty.group(1) if dirty else output.strip()[-300:]))
+		for name, verdict, why in weighed or []:
+			say('  %s: a close would %s (%s)' % (name, 'throw it away' if verdict == dirty_packages.DISCARD else 'refuse over it', why))
 		return EXIT_DONE
-	if 'REBUILD_CLOSING' not in output:
+	redirtied = re.search(r'REBUILD_REDIRTIED (\[.*?\])', output)
+	if redirtied:
+		# A map, a package never saved and one that came back dirty on reload cannot be cleared from inside, and quit_editor
+		# would stop on its save dialog over them, so the process goes, and they with it.
+		say('stopping the editor without saving %s: all of it was to be thrown away, and nothing else is unsaved' % redirtied.group(1))
+		stop_editor()
+	elif 'REBUILD_CLOSING' not in output:
 		say('REFUSED: unsaved work ' + (dirty.group(1) if dirty else output.strip()[-300:]))
-		say('Do not save or discard another agent\'s work: ask its owner, then pass --discard for what they said to throw away.')
+		refused = weigh_dirty(output, current_grant) or []
+		for name, verdict, why in refused:
+			say('  %s: %s' % (name, why))
+		dirty_packages.note_refusal('close', [(name, why) for name, verdict, why in refused if verdict != dirty_packages.DISCARD]
+			or [(dirty.group(1) if dirty else output.strip()[-200:], 'the close script did not say why')], current_grant)
+		# Never a question for the user, even over the agent's own dirt: a held lane stops every agent's build. The Master Agent traces it.
+		say('No agent script recorded leaving these unsaved. If one is yours (an editor MCP call or anything done outside '
+			'ue_python.py, which nothing records), save it or pass --discard. If that is refused, or it is not yours: do NOT '
+			'ask the user. Finish your grant now and message the Master Agent with these lines and what you ran in the editor '
+			'(.claude/scripts/orch.cmd msg --to master-agent "..."); it clears agent dirt itself and puts the rest to the user.')
 		return EXIT_REFUSED
 
 	before = newest_crash()
@@ -211,6 +280,7 @@ def close_editor(discard, check):
 			say('STUCK: the editor is still running after %d s. It belongs to the Master Agent now: message it with this line.' % CLOSE_TIMEOUT_SECONDS)
 			return EXIT_STUCK
 		time.sleep(CLOSE_POLL_SECONDS)
+	dirty_packages.clear()
 	after = newest_crash()
 	say('closed in %.0f s%s' % (time.time() - start, '; it crashed on the way out: ' + after if after != before else ''))
 	return EXIT_DONE
@@ -222,7 +292,7 @@ def build():
 	if os.path.exists(UHT_TIMESTAMPS):
 		os.remove(UHT_TIMESTAMPS)
 	with open(log_path, 'w', encoding='utf-8') as log:
-		subprocess.run([BUILD, EDITOR_TARGET, 'Win64', 'Development', '-Project=' + PROJECT, '-waitmutex'], stdout=log, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
+		subprocess.run([BUILD, EDITOR_TARGET, 'Win64', 'Development', '-Project=' + PROJECT, '-waitmutex'], stdout=log, stderr=subprocess.STDOUT, creationflags=NO_WINDOW | BUILD_PRIORITY)
 	text = open(log_path, encoding='utf-8', errors='replace').read()
 	result = re.search(r'^Result: (\w+)', text, re.M)
 	took = re.search(r'Total execution time: ([\d.]+)', text)
@@ -233,6 +303,32 @@ def build():
 	for line in [l for l in text.splitlines() if ' error ' in l or 'Error:' in l][:MAX_ERROR_LINES]:
 		say(line[:260])
 	return False
+
+
+def read_manifest(path):
+	try:
+		with open(path, encoding='utf-8-sig') as manifest:
+			return json.load(manifest)
+	except (OSError, ValueError):
+		return None
+
+
+def loadable_manifests():
+	"""The project's module manifests (its own and its plugins') whose BuildId is the engine's and whose files exist."""
+	engine = read_manifest(ENGINE_MANIFEST)
+	if not engine:
+		return set()
+	paths = [PROJECT_MANIFEST]
+	paths += glob.glob(os.path.join(ROOT, 'Plugins', '**', 'Binaries', 'Win64', 'UnrealEditor.modules'), recursive=True)
+	loadable = set()
+	for path in paths:
+		manifest = read_manifest(path)
+		if not manifest or manifest.get('BuildId') != engine.get('BuildId'):
+			continue
+		folder = os.path.dirname(path)
+		if all(os.path.exists(os.path.join(folder, name)) for name in manifest.get('Modules', {}).values()):
+			loadable.add(path)
+	return loadable
 
 
 def set_aside_restore_data():
@@ -263,9 +359,16 @@ def relaunch():
 	return False
 
 
+def package_name(argument):
+	# Git Bash rewrites a leading-slash argument into a path under its install ('/Niagara/X' arrives as
+	# 'C:/Program Files/Git/Niagara/X'), so a --discard from Bash would never match the dirty package.
+	rewritten = re.match(r'^[A-Za-z]:[/\\](?:.*[/\\])?Git[/\\](.+)$', argument)
+	return '/' + rewritten.group(1).replace('\\', '/') if rewritten else argument
+
+
 def main():
 	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-	parser.add_argument('--discard', nargs='*', default=[])
+	parser.add_argument('--discard', nargs='*', default=[], type=package_name)
 	parser.add_argument('--check', action='store_true')
 	parser.add_argument('--no-relaunch', action='store_true')
 	parser.add_argument('--relaunch-only', action='store_true')
@@ -282,17 +385,32 @@ def main():
 		if editor_running():
 			say('the editor is already running')
 			return EXIT_STUCK
+		if PROJECT_MANIFEST not in loadable_manifests():
+			# Another build on the same engine can leave the engine's BuildId ahead of the project's modules: opened now, the
+			# editor stops on the "rebuild these modules?" dialog.
+			say('NOT RELAUNCHED: the project modules are not built for the engine as it is now (another build relinked an engine '
+				'module). Run editor_rebuild.py under a Build grant: it builds, then opens the editor.')
+			return EXIT_BUILD_FAILED
 		return EXIT_DONE if relaunch() else EXIT_STUCK
+	has_lane, grant, refusal = lane_grant()
 	if options.check:
-		return close_editor(options.discard, True) if editor_running() else EXIT_DONE
-	if not has_lane():
+		return close_editor(options.discard, True, grant) if editor_running() else EXIT_DONE
+	if not has_lane:
+		say(refusal)
 		return EXIT_NO_LANE
 	if editor_running():
-		closed = close_editor(options.discard, False)
+		closed = close_editor(options.discard, False, grant)
 		if closed != EXIT_DONE:
 			return closed
 
+	loaded_before = loadable_manifests()
 	is_built = True if options.restart_only else build()
+	if not is_built:
+		broken = sorted(os.path.relpath(path, ROOT) for path in loaded_before - loadable_manifests())
+		if broken:
+			say('the editor stays closed: the failed build left %s out of step with the engine or missing a module, and the editor '
+				'would open on a "rebuild these modules?" dialog. Fix the build and run this again.' % ', '.join(broken))
+			return EXIT_BUILD_FAILED
 	if not options.no_relaunch and not relaunch():
 		return EXIT_STUCK
 	return EXIT_DONE if is_built else EXIT_BUILD_FAILED

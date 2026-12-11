@@ -2,6 +2,9 @@ namespace AgentManager.Core.Model;
 
 public sealed record AgentSnapshot
 {
+    /// <summary>How long a finished subagent keeps its tab on the card.</summary>
+    public static readonly TimeSpan DOCKED_SUBAGENT_KEEP = TimeSpan.FromMinutes(10);
+
     public required string Key { get; init; }
 
     public required AgentKind Kind { get; init; }
@@ -55,6 +58,9 @@ public sealed record AgentSnapshot
 
     public DateTimeOffset? LastPromptAt { get; init; }
 
+    /// <summary>When its current or last turn began: a prompt, or a wake after its turn had ended.</summary>
+    public DateTimeOffset? TurnStartedAt { get; init; }
+
     public IReadOnlyList<PromptLine> Prompts { get; init; } = [];
 
     public TokenTally Tokens { get; init; } = TokenTally.Empty;
@@ -85,6 +91,9 @@ public sealed record AgentSnapshot
 
     public bool PendingQuestion { get; init; }
 
+    /// <summary>When the user last answered a question the agent blocked on (an AskUserQuestion, a Codex approval); a typed prompt is in <see cref="Prompts"/>.</summary>
+    public DateTimeOffset? AnsweredAt { get; init; }
+
     public IReadOnlyList<SubagentInfo> Subagents { get; init; } = [];
 
     public required string TranscriptPath { get; init; }
@@ -104,6 +113,12 @@ public sealed record AgentSnapshot
     /// <summary>Background commands that serve a page until stopped. They are not work: an agent that ended its turn with one up has left it for the user to look at.</summary>
     public int RunningServers { get; init; }
 
+    /// <summary>Claude <c>Monitor</c> watches still running: each wakes the agent on its events, so it waits on what it watches.</summary>
+    public int RunningMonitors { get; init; }
+
+    /// <summary>What the newest running monitor watches, in the agent's own words (its description).</summary>
+    public string? MonitorDetail { get; init; }
+
     public IReadOnlyCollection<string> BridgeChannels { get; init; } = [];
 
     public IReadOnlyList<BridgeInfo> Bridges { get; init; } = [];
@@ -121,6 +136,19 @@ public sealed record AgentSnapshot
     public bool IsMasterAgent { get; init; }
 
     public int RunningSubagents => Subagents.Count(s => s.IsRunning);
+
+    /// <summary>
+    /// The subagents shown as tabs on the card's right edge: every running one, then those that finished within
+    /// <see cref="DOCKED_SUBAGENT_KEEP"/>, newest first within each.
+    /// </summary>
+    public IReadOnlyList<SubagentInfo> DockedSubagents(DateTimeOffset now)
+    {
+        return Subagents
+            .Where(s => s.IsRunning || s.LastActivity > now - DOCKED_SUBAGENT_KEEP)
+            .OrderByDescending(s => s.IsRunning)
+            .ThenByDescending(s => s.LastActivity)
+            .ToArray();
+    }
 
     public TimeSpan Age(DateTimeOffset now)
     {

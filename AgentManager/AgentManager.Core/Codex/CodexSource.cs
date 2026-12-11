@@ -10,7 +10,8 @@ namespace AgentManager.Core.Codex;
 /// <summary>
 /// Codex threads on this machine, from their rollouts. Codex keeps no registry of running sessions, so a thread is alive
 /// while a <c>codex.exe</c> process holds its rollout open (asked through the Restart Manager); when none can be matched,
-/// a thread in the middle of a turn, or written in the last few minutes, counts as alive while any Codex runs.
+/// a thread in the middle of a turn, or written in the last few minutes, counts as alive while a Codex window is open
+/// (<see cref="CodexWindows.CountsRecentWritesAsAlive"/>).
 /// </summary>
 public sealed class CodexSource
 {
@@ -56,6 +57,8 @@ public sealed class CodexSource
     private DateTime daemonPidWrite;
 
     private (int Pid, long Start)? daemonPidFile;
+
+    private DateTimeOffset? daemonStartedAt;
 
     private string? loggedProcesses;
 
@@ -133,54 +136,65 @@ public sealed class CodexSource
                 continue;
             }
 
-            var tracker = thread.Tracker;
-            var isWorking = thread.IsAlive && tracker.TurnOpen;
-            yield return new AgentSnapshot
-            {
-                Key = KEY_PREFIX + thread.Id,
-                Kind = AgentKind.Codex,
-                SessionId = thread.Id,
-                Name = NameOf(thread),
-                Title = tracker.LastPromptText ?? tracker.FirstPrompt,
-                Cwd = tracker.Cwd,
-                Model = tracker.Model,
-                Effort = tracker.Effort,
-                Surface = Surface(thread.Originator),
-                Pid = thread.Pid,
-                Shell = thread.Shell,
-                IsAlive = thread.IsAlive,
-                IsWorking = isWorking,
-                HasPrompt = tracker.LastPromptAt is not null,
-                WaitingFor = tracker.PendingQuestion ? "question" : null,
-                NeedsInputSince = tracker.PendingQuestion ? tracker.QuestionAt : tracker.TurnEndedAt,
-                StartedAt = tracker.FirstEventAt ?? now,
-                FirstEventAt = tracker.FirstEventAt,
-                LastEventAt = tracker.LastEventAt ?? now,
-                LastPromptAt = tracker.LastPromptAt,
-                Prompts = tracker.RecentPrompts,
-                ListeningOn = thread.IsAlive ? tracker.ListeningOn : null,
-                IsWaitingOnBridge = isWorking && tracker.IsWaitingOnBridge,
-                BridgeChannels = tracker.BridgeChannels,
-                Tokens = tracker.Tokens,
-                SubagentTokens = children[thread.Id].Sum(c => c.Tracker.TotalTokens),
-                Split = tracker.Split,
-                Spark = tracker.Spark(now),
-                UsageProfile = tracker.UsageProfile(thread.IsAlive ? now : tracker.LastEventAt ?? now, USAGE_POINTS),
-                CurrentTool = isWorking ? tracker.CurrentTool : null,
-                RecentTools = tracker.RecentTools,
-                LastText = tracker.LastText,
-                LastTextAt = tracker.LastTextAt,
-                AsksQuestion = tracker.QuestionAt is not null && tracker.QuestionAt >= tracker.LastPromptAt,
-                QuestionText = tracker.QuestionText,
-                QuestionAt = tracker.QuestionAt,
-                PendingQuestion = tracker.PendingQuestion,
-                Subagents = children[thread.Id]
-                    .Select(c => new SubagentInfo(c.Id ?? "?", "agent", thread.ChildNames.GetValueOrDefault(c.Id ?? "") ?? c.Tracker.FirstPrompt ?? "agent", thread.IsAlive && c.Tracker.TurnOpen, c.Tracker.LastEventAt, c.Tracker.TotalTokens))
-                    .ToArray(),
-                TranscriptPath = thread.Tail.Path,
-                ResumeCommand = "codex resume " + thread.Id,
-            };
+            yield return Snapshot(thread, NameOf(thread), children[thread.Id], now, daemonStartedAt);
         }
+    }
+
+    /// <summary>One top-level thread as a card, from what its rollout said (the tests replay real rollout lines through it).</summary>
+    internal static AgentSnapshot Snapshot(CodexThread thread, string name, IEnumerable<CodexThread> children, DateTimeOffset now, DateTimeOffset? daemonStartedAt)
+    {
+        var tracker = thread.Tracker;
+        var id = thread.Id ?? "";
+        var isWorking = thread.IsAlive && tracker.TurnOpen;
+        return new AgentSnapshot
+        {
+            Key = KEY_PREFIX + id,
+            Kind = AgentKind.Codex,
+            SessionId = id,
+            Name = name,
+            Title = tracker.LastPromptText ?? tracker.FirstPrompt,
+            Cwd = tracker.Cwd,
+            Model = tracker.Model,
+            Effort = tracker.Effort,
+            Surface = Surface(thread.Originator),
+            Pid = thread.Pid,
+            Shell = thread.Shell,
+            IsAlive = thread.IsAlive,
+            IsWorking = isWorking,
+            HasPrompt = tracker.LastPromptAt is not null,
+            WaitingFor = tracker.PendingQuestion ? "question" : null,
+            NeedsInputSince = tracker.PendingQuestion ? tracker.QuestionAt : tracker.TurnEndedAt,
+            StartedAt = tracker.FirstEventAt ?? now,
+            FirstEventAt = tracker.FirstEventAt,
+            LastEventAt = tracker.LastEventAt ?? now,
+            LastPromptAt = tracker.LastPromptAt,
+            TurnStartedAt = tracker.TurnStartedAt,
+            Prompts = tracker.RecentPrompts,
+            ListeningOn = thread.IsAlive ? tracker.ListeningOn : null,
+            IsWaitingOnBridge = isWorking && tracker.IsWaitingOnBridge,
+            BridgeChannels = tracker.BridgeChannels,
+            Tokens = tracker.Tokens,
+            SubagentTokens = children.Sum(c => c.Tracker.TotalTokens),
+            Split = tracker.Split,
+            Spark = tracker.Spark(now),
+            UsageProfile = tracker.UsageProfile(thread.IsAlive ? now : tracker.LastEventAt ?? now, USAGE_POINTS),
+            CurrentTool = isWorking ? tracker.CurrentTool : null,
+            RecentTools = tracker.RecentTools,
+            LastText = tracker.LastText,
+            LastTextAt = tracker.LastTextAt,
+            AsksQuestion = tracker.QuestionAt is not null && tracker.QuestionAt >= tracker.LastPromptAt,
+            QuestionText = tracker.QuestionText,
+            QuestionAt = tracker.QuestionAt,
+            PendingQuestion = tracker.PendingQuestion,
+            AnsweredAt = tracker.AnsweredAt,
+            Subagents = children
+                .Select(c => new SubagentInfo(c.Id ?? "?", "agent", thread.ChildNames.GetValueOrDefault(c.Id ?? "") ?? c.Tracker.FirstPrompt ?? "agent", thread.IsAlive && c.Tracker.TurnOpen && !CodexWindows.DiedWithAnEarlierDaemon(thread.IsDaemonHosted, c.Tracker.LastEventAt, daemonStartedAt),
+                    c.Tracker.LastEventAt, c.Tracker.TotalTokens, c.Tracker.FirstEventAt, c.Tracker.LastText,
+                    c.Tracker.CurrentTool is { } tool ? tool.Name + " " + tool.Detail : null))
+                .ToArray(),
+            TranscriptPath = thread.Tail.Path,
+            ResumeCommand = "codex resume " + id,
+        };
     }
 
     public void CollectNames(IDictionary<string, string> names)
@@ -250,7 +264,9 @@ public sealed class CodexSource
     {
         var codex = processes.Named(CODEX_EXE).ToList();
         var codexPids = codex.Select(p => p.Pid).ToHashSet();
-        var daemons = CodexWindows.Daemons(codex, processes.Get, DaemonPid(processes), processes.CommandLine);
+        var daemonPid = DaemonPid(processes);
+        var daemons = CodexWindows.Daemons(codex, processes.Get, daemonPid, processes.CommandLine);
+        daemonStartedAt = daemonPid is { } runningDaemon && codexPids.Contains(runningDaemon) ? processes.StartedAt(runningDaemon) : null;
         var windows = codex
             .Where(p => !daemons.Contains(p.Pid))
             .Select(p => (p.Pid, Start: processes.StartedAt(p.Pid)))
@@ -306,6 +322,7 @@ public sealed class CodexSource
 
             var isHeld = holder != 0;
             var isDaemonHosted = isHeld && daemons.Contains(holder);
+            thread.IsDaemonHosted = isDaemonHosted;
             var threadName = thread.Id is null ? null : threadNames.GetValueOrDefault(thread.Id);
             var resumedBy = isDaemonHosted ? CodexWindows.WindowResuming(thread.Id, threadName, resumeWindows) : null;
             var seen = thread.SeenWindow is { } sighted && windows.Contains(sighted) ? sighted.Pid : (int?)null;
@@ -340,7 +357,7 @@ public sealed class CodexSource
         }
 
         PlaceBySight(windows, processes, now);
-        if (anyMatched || codexPids.Count == 0)
+        if (!CodexWindows.CountsRecentWritesAsAlive(anyMatched, windows.Count))
         {
             return;
         }
@@ -391,6 +408,27 @@ public sealed class CodexSource
 
         windowsWithAThread.RemoveWhere(w => !lastOpeningWindows.Contains(w));
         emptyWindows = next;
+    }
+
+    /// <summary>
+    /// The model as short as Claude's ("Opus 9.9"), for the far zoom, where "gpt-9.9-astra" is cut off at the part that tells it apart:
+    /// gpt-9.9-astra reads "Astra 9.9", a plain gpt-9.9 "GPT 9.9", anything else as it is.
+    /// </summary>
+    public static string ShortModel(string? model)
+    {
+        var parts = (model ?? "").Split('-');
+        if (parts.Length < 2 || parts[0] != "gpt" || parts[1].Length == 0)
+        {
+            return model ?? "";
+        }
+
+        if (parts.Length == 2)
+        {
+            return "GPT " + parts[1];
+        }
+
+        var name = string.Join(' ', parts[2..]);
+        return char.ToUpperInvariant(name[0]) + name[1..] + " " + parts[1];
     }
 
     public static string EmptyWindowKey((int Pid, DateTimeOffset Start) window)
@@ -478,8 +516,7 @@ public sealed class CodexSource
     }
 
     /// <summary>
-    /// A rollout the daemon keeps open keeps its modified time from when it was opened, hours before the events it
-    /// holds, so the newest event read from it counts too.
+    /// A rollout the daemon keeps open keeps its modified time from when it was opened, however much later its events are, so the newest event read from it counts too.
     /// </summary>
     private static DateTimeOffset LastWrite(string path, CodexThread thread)
     {

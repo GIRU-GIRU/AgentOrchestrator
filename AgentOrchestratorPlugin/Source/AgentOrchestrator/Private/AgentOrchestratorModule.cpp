@@ -5,6 +5,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Misc/CoreMisc.h"
 #include "Modules/ModuleManager.h"
+#include "OrchestratorDerivedDirt.h"
 #include "OrchestratorSelfTest.h"
 #include "OrchestratorStatus.h"
 #include "SOrchestratorChip.h"
@@ -23,7 +24,7 @@ namespace AgentOrchestratorModulePrivate
 	static const FName PANEL_TAB_ID(TEXT("AgentOrchestrator"));
 	static const FName TOOLBAR_MENU(TEXT("LevelEditor.LevelEditorToolBar.User"));
 	static const FName TOOLBAR_SECTION(TEXT("AgentOrchestrator"));
-	static constexpr const TCHAR* SELF_TEST_COMMAND = TEXT("Orch.SelfTest");
+	static constexpr const TCHAR* SELF_TEST_COMMAND = TEXT("AgentOrchestrator.SelfTest");
 	static constexpr const TCHAR* SELF_TEST_HELP = TEXT("Opens the Agent Orchestrator panel and writes what it and the toolbar chip show to Saved/Orchestration/editors (selftest.json, written last, and PNGs). Sets no hold and changes no orchestrator state.");
 }
 
@@ -37,6 +38,7 @@ void FAgentOrchestratorModule::StartupModule()
 	Status = MakeShared<FOrchestratorStatus>();
 	Status->OnFirstRead.AddRaw(this, &FAgentOrchestratorModule::WarnAboutLeftoverHold);
 	Status->Start();
+	DerivedDirt = MakeShared<FOrchestratorDerivedDirt>();
 
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(AgentOrchestratorModulePrivate::PANEL_TAB_ID,
 		FOnSpawnTab::CreateRaw(this, &FAgentOrchestratorModule::SpawnPanelTab))
@@ -57,6 +59,7 @@ void FAgentOrchestratorModule::ShutdownModule()
 	{
 		return;
 	}
+	DerivedDirt.Reset();
 	SelfTestCommand.Reset();
 	SelfTest.Reset();
 	UToolMenus::UnRegisterStartupCallback(this);

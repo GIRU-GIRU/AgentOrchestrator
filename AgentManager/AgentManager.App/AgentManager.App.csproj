@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <None Update="MasterAgent\master-agent-prompt.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="SfxAgent\sfx-agent-skill.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

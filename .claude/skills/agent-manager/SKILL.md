@@ -1,42 +1,69 @@
 ---
 name: agent-manager
-description: Agent Manager (`AgentManager/`), the WPF + Blazor canvas of every Claude Code and Codex agent: card states, chat monitor, bridge traces, lanes on cards, the MASTER AGENT's start and dock. Load before changing anything under `AgentManager/`; "why is this agent red / finished / paused", "card on the wrong window", "the canvas lags".
+description: "Agent Manager (`AgentManager/`), the WPF + Blazor canvas of every Claude Code, Codex and Neon (Antigravity CLI, `agy`) agent on this machine: card states and colours, raise, close, resume, Ctrl+Z, the chat monitor and its who-is-this popup, AI-bridge strips and traces, lanes and the build bar, the editor button, MASTER AGENT's start, watcher and dock, skins, stats, notes, the SFX recorder's internals and its export pipe, --screenshot checks. Load before changing anything under `AgentManager/`; \"why is this agent red / finished / paused\", \"card on the wrong window\", \"the canvas lags\", \"agent grid\", \"intercept agent messages\"."
 ---
 
 # Agent Manager
 
-What the app shows, building, running, keys, the log and `live.json`: `AgentManager/README.md`. This skill is for changing the code. Paths are under `AgentManager/`; `Core/` and `App/` are `AgentManager.Core/` and `AgentManager.App/`.
+What the app shows, building, running, keys, the log and `live.json`: `AgentManager/README.md`. This skill is for changing the code. Paths are under `AgentManager/`; `Core/` and `App/` are `AgentManager.Core/` and `AgentManager.App/`. Neighbours: MASTER AGENT's job, `watch.py`, `dispatch.py` and Astra windows are the `master-agent` skill; channels are `ai-bridge`; `/all` is `all`; the orchestrator is `.claude/scripts/orchestration.md`; agents using the SFX recorder's exports read `sfx-recorder`.
+
+## Skins
+
+The header's *skin* button switches the whole window's look live, with no restart, and the pick is saved (`ManagerSettings.Skin`). **Medieval Retro is the default** (`Skins.DEFAULT`): a new install, or a state file with no or an unknown skin, starts in it. It is a retro terminal crossed with the medieval, in colours sampled from a Claude Code window running the Slayer Banner and Slayer Think mods (`ClaudeMods/`): gold and iron chrome on near-black, Cinzel for names and headings, the banner's horned helmet on the boot screen, and a working card's sword line with its activity word. **Standard** (id `default`) is the plain look. A card's state keeps its colour in every skin; only red and yellow take the skin's sampled red and amber. How skins are built, the rules that keep Standard untouched, and adding one: [references/canvas.md](references/canvas.md), *Skins*.
 
 ## Map
 
 | Concern | Where |
 |---|---|
 | Poll loop and every action | `Core/AgentHub.cs` (`Tick`, `Decorate`, `Number`, `PlaceNewCards`) |
-| Claude registry, transcripts, subagents | `Core/Claude/` (`ClaudeRegistry`, `ClaudeSource`, `ClaudeLines`) |
+| Claude registry, transcripts, subagents | `Core/Claude/` (`ClaudeRegistry.cs`, `ClaudeSource`, `ClaudeLines`) |
 | Codex rollouts, the daemon, windows | `Core/Codex/` (`CodexSource`, `CodexLines`, `CodexWindows`) |
+| Neon (Antigravity CLI) transcripts and windows | `Core/Antigravity/` (`AntigravitySource`, `AntigravityLines`, `AntigravityWindows`), fixtures in `AgentManager.Tests/Fixtures/Antigravity` |
 | Turns and tools, both kinds | `Core/Transcripts/` (`SessionTracker`, `ActivityRules`, `Questions`, `BridgeRules`) |
 | Card state | `Core/StateClassifier.cs` |
 | Orchestrator feed and `orch.db` | `Core/Orchestration/` (`OrchestratorReader`; `StatusFeed.Parse`, `InboxParser` in `OrchestratorData.cs`; `LaneMetrics`; `OrchestratorBriefs`) |
+| Build bar, editor button | `LaneWatch`, `UbtLog`, `LaneProgressRules` in `Core/Orchestration/`, `LaneProgressPanel.razor`; `EditorLaunch` |
 | Chat monitor, name popup | `Core/Chat/` (`ChatLog`, `ChatView`, `SessionOrigins`), `ClaudeOrigins`, `CodexOrigins`, `ChatPanel.razor` |
-| Canvas | rules `Core/CanvasLayout.cs`, state `Core/State/CanvasState.cs`, view and drags `App/wwwroot/js/canvas.js` |
-| Bridge traces | pairs `BridgeRules.Links`, drawing `App/wwwroot/js/bridges.js` |
+| Canvas | rules `Core/CanvasLayout.cs`, state `Core/State/CanvasState.cs`, selection `Core/CardSelection.cs`, view and drags `App/wwwroot/js/canvas.js` |
+| Bridge strip and traces | `BridgeRules`, `BridgeStrip.razor`, drawing `App/wwwroot/js/bridges.js` |
 | Master Agent | `Core/MasterAgent.cs`, `Core/CodexMasterWatch.cs`, role `App/MasterAgent/master-agent-prompt.md` |
-| Close, X, Ctrl+Z | `CardClose`, `GridUndo`, `AgentHub.CloseAgent` / `SettleClose` / `IsHidden` / `DeleteCategory` / `BringBackLastRemoved` |
-| Send, rename | `Delivery.Plan`, `AgentRename` + `Composer`, `Core/Windows/ConsoleInput.cs`, `PromptTyping` |
+| Close, X, Ctrl+Z | `CardClose`, `GridUndo`, `AgentHub.CloseAgent` / `SettleClose` / `IsHidden` / `DeleteCategory` |
+| Send, rename, typing | `Delivery.Plan`, `AgentRename` + `Composer`, `Core/Windows/ConsoleInput.cs`, `PromptTyping` |
 | Restore, stats, notes | `SessionRestore` + `RestorePanel.razor`; `Stats.cs` + `StatsPanel.razor`; `Core/Notes/NotesStore.cs` |
+| Skins | `Core/State/Skins.cs`, `wwwroot/css/skin-medieval-retro.css`, `fx.setSkin` |
+| SFX recorder | `SfxPanel.razor`, `wwwroot/js/sfx*.js`, `Core/Sfx/`, `SfxMcp/` |
 | Saved state | `Core/State/ManagerStore.cs` (`StoreData`, `AgentMark`, `ManagerSettings`) |
 | Log, `live.json`; Windows APIs | `Core/Diagnostics/` (`AppLog`, `HubJournal`); `Core/Windows/` |
 | Page | `App/Components/Main.razor` (keys `HandleKey`, card menu `MenuFor`), `AgentCard.razor`, `Ascii.cs`, `wwwroot/css/app.css`, `wwwroot/js/fx.js` |
 
 Tests: `AgentManager.Tests`, a file per area; `StateTests.cs` also holds the chat log and orchestrator cases, `TranscriptTests.cs` the line parsers and `BridgeRules`.
 
+## References
+
+| Topic | File | Read before |
+|---|---|---|
+| Claude's registry and transcripts, where agent messages are read, reasoning effort, Codex rollouts and the daemon, empty Codex windows, Neon (Antigravity) transcripts and windows, the orchestrator feed and `orch.db`, the build bar and the editor button, card titles, a card following its window across `/clear` | [references/sources.md](references/sources.md) | changing any source, liveness or titles; a message missing from the chat |
+| Which window a Codex thread is in | [references/codex-windows.md](references/codex-windows.md) | changing `CodexSource` or `CodexWindows`; a Codex card raising, sending to or closing the wrong window |
+| How a card becomes red, turquoise, yellow, orange, purple, green, paused, finished or idle | [references/state-rules.md](references/state-rules.md) | touching `StateClassifier`, `Questions`, or a "wrong colour" report |
+| Placement, input, selection and the group drag, the dock, boxes, subagent tabs, far zoom, crispness, cost at rest, Claude and Codex looks, the launch animation, skins | [references/canvas.md](references/canvas.md) | any canvas, card-look, CSS animation, skin or performance change |
+| *Close window*, *Close N windows*, a closed Astra, the double-click X, ctrl+click, Ctrl+Z and redo, a raise that seems to do nothing | [references/cards-and-windows.md](references/cards-and-windows.md) | changing how cards leave or come back |
+| MASTER AGENT: start, adoption, one only, closed vs restarted, his watcher, card, window, chat rows, the app icon | [references/master-agent.md](references/master-agent.md) | anything about him in the manager |
+| The bridge strip, when a channel shows, bridge posts in the chat, peers, the trace between cards | [references/bridges.md](references/bridges.md) | touching `BridgeRules`, `BridgeStrip.razor`, `bridges.js` |
+| Chat row merging, the who-is-this popup, encrypted Codex messages | [references/chat.md](references/chat.md) | touching the chat monitor |
+| New agents, Send, Rename (F2), Restore after a restart | [references/send-rename-restore.md](references/send-rename-restore.md) | anything that types into an agent or starts one |
+| Header stats and their reset, notes, sounds | [references/stats-notes-sounds.md](references/stats-notes-sounds.md) | touching `Stats.cs`, `NotesStore`, `fx.sound` |
+| The SFX recorder (`s`): capture, takes and clips, the SFX agent, the effect chain, export, the `sfx` export service, the game hand-off | [references/sfx-recorder.md](references/sfx-recorder.md) | touching `SfxPanel.razor`, `sfx.js`, `Core/Sfx`, `SfxMcp`, the agent's skill |
+| `--screenshot`, scratch data, fake agents, a real CLI with no window, measuring canvas work | [references/testing.md](references/testing.md) | testing anything |
+
 ## Read-only contract
 
-- Never write, lock or hold open a transcript, a registry file, a rollout or `orch.db`: agents append while the manager reads. Open files with `JsonlTail.OpenShared`, SQLite with `Mode=ReadOnly`, and ask who holds a file through `FileHolders` (Restart Manager), never by trying an exclusive open.
-- It writes only its data folder (`AGENTMANAGER_DATA`, else `%LOCALAPPDATA%/AgentManager`). It acts on agents only for the user (send, rename, restore, close) and for the Master Agent (start, startup commands, a Codex master's watcher). Its one orchestrator command is Send's inbox fallback; it has no hold button.
+- Never write, lock or hold open a transcript, a registry file, a rollout or `orch.db`, not even to test whether one is in use: agents append while the manager reads. Open files with `JsonlTail.OpenShared`, SQLite with `Mode=ReadOnly`, and ask who holds a file through `FileHolders` (Restart Manager), never by trying an exclusive open.
+- It writes only its data folder (`AGENTMANAGER_DATA`, else `%LOCALAPPDATA%/AgentManager`).
+- It acts on agents only for the user (raise, close, resume, new windows, Send, Rename, Restore), for MASTER AGENT (start, startup commands, a Codex master's watcher), for the SFX recorder (its own headless agent, kept off the grid; and, in the user's own copy only, on the user's typed words, a game agent started in the project with a brief), and through the `sfx` export pipe, which renders into `recordings/exports` and writes nothing else ([references/sfx-recorder.md](references/sfx-recorder.md)).
+- Its orchestrator commands are Send's inbox fallback (`orch.cmd --as user msg` to a Claude with no console) and the header's editor button (`EditorLaunch`: an `Editor` grant in the user's name, `editor_rebuild.py --relaunch-only`, then `finish`; [references/sources.md](references/sources.md)). It has no hold button and runs no other orchestrator command.
 - All console attaching goes through `ConsoleInput.Attached` (its `GATE`): a process has one console at a time, so two threads would detach each other.
-- `Launcher.ForgetAgentSession` drops the `CLAUDE*` / `CODEX*` variables a parent agent set, or a Claude the manager resumes thinks it is a child and stops saving its transcript.
-- **Log events, not ticks:** `AppLog` writes one line per event (a state change, a message, a lane change, a user action and its result, an error once), found by `HubJournal` diffing snapshots. What an agent debugging the app would need belongs in the log or `live.json`. `AppLog` stays silent until `Configure`, so tests never write the real log.
+- `Launcher.ForgetAgentSession` drops the `CLAUDE*` / `CODEX*` variables a parent agent set, or a Claude the manager resumes thinks it is a child and stops saving its transcript. Start the user's copy from Explorer or a shortcut, not an agent shell.
+- **Log events, not ticks:** `AppLog` writes one line per event (a state change, a message, a lane change, a user action and its result, an error once), found by `HubJournal` diffing snapshots. What an agent debugging the app would need belongs in the log or `live.json`. `AppLog` stays silent until `Configure`, so tests never write the real log. The log is shared by every running copy: each write seeks to the end first, and a `--screenshot` run tags its lines.
 
 ## Formats it does not own
 
@@ -46,24 +73,23 @@ Another program writes each of these: change a parser only against a real sample
 - **Claude transcripts** `<claude dir>/projects/<folder>/<sessionId>.jsonl`, subagents in `<sessionId>/subagents/agent-<id>.jsonl` + `.meta.json`. Sidechain lines are skipped in the main transcript only.
 - **Claude messages:** the sender has the `SendMessage` call; a receiver has a `queue-operation` / `enqueue` line holding `<cross-session-message>` or `<agent-message>` (a hand-back). Read the enqueue: a message that arrives mid-turn never becomes a `user` line.
 - **Codex rollouts** `<codex dir>/sessions/YYYY/MM/DD/rollout-*.jsonl`: time comes from `item_completed` timings, not line gaps (`HasItemTimings`); `request_user_input` blocks (red), `request_user_input_async` does not (yellow); `parent_thread_id` marks a subagent; review threads are ignored. Recency is the newest event read (`CodexSource.LastWrite`), never the file time, which the daemon keeps stale.
-- **Feed** `Saved/Orchestration/orch-status.json`, written by `write_status` in `orch.py`, read by `StatusFeed.Parse` and the editor plugin: add fields, never rename one.
+- **Feed** `<project>/Saved/Orchestration/orch-status.json`, written by `write_status` in `orch.py`, read by `StatusFeed.Parse` and the editor plugin: add fields, never rename one.
 - **`orch.db`:** `inbox` (text from `cmd_msg` / `notify`, parsed by `InboxParser`), `grants` (`LaneMetrics`), `owners`, `tasks`, `meta` keys `channel_members:<work>`.
-- **Mirrors of `orch.py`:** `OrchestratorReader.Conflicts` = `conflicts`; `ActivityRules.UsesEditor` = `RX_EDITOR_RPC` + `mcp__unreal*`; card titles = `refresh_titles`; `BridgeRules.AstraJoinLine` matches `join_prompt` in `astra.py`.
+- **Mirrors of `orch.py`:** `OrchestratorReader.Conflicts` = `conflicts`; `ActivityRules.UsesEditor` = `RX_EDITOR_RPC` + `mcp__unreal*`; card titles = `refresh_titles`; `BridgeRules.AstraJoinLine` matches `join_prompt` in `astra.py`; the lane activity the build bar reads = `grant_activity`.
 - **Layout:** the project is `StateDir/../..` (`AgentHub.ProjectOf`), where Send's fallback runs `.claude/scripts/orch.cmd`. An orchestrator is found from an agent's folder, `ORCH_STATE` or `OrchestratorDirs`.
 - **Codex windows:** the app-server daemon holds every rollout and Codex records no thread-to-window link, so the window is inferred, and a wrong one sends Raise, Send and Close to someone else. Read [references/codex-windows.md](references/codex-windows.md) before changing `CodexSource` or `CodexWindows`.
 
 ## State rules
 
-`StateClassifier.Classify` (`StateTests.cs`); the order of `AgentState` in `Model/Enums.cs` is the attention order.
+`StateClassifier.Classify` (`StateTests.cs`); the order of `AgentState` in `Model/Enums.cs` is the attention order. The whole ladder and where each fact comes from: [references/state-rules.md](references/state-rules.md).
 
-- **A false finished is worse than a false red:** red must mean "waiting on you", and a wrong red clears with `m`. Red beats background work.
-- **Red:** a dialog (`PendingQuestion`, `WaitingFor`); a turn ended on a question (`EndsOnAQuestion`); a last message leaving the next step to the user (`Questions.FindRequest`); the newest task blocked on the user (`TaskBlockedOnUser`); a turn over with a local server up (`ActivityRules.IsServer`).
+- **A card answers one question, who has the agent's next move**, from ranked evidence: the first rule that answers decides, nothing stacks, and facts (a dialog, the queue, a filed task, a bridge partner) rank above the agent's words.
+- **A false finished is worse than a false red:** red must mean "waiting on you", and a wrong red clears with `m`. That rule never lets prose overrule a fact.
+- **Red:** a dialog (`PendingQuestion`, `WaitingFor`); the newest task blocked on the user; a turn ended on a question (`Questions.Find`); a last message leaving the next step to the user (`Questions.FindRequest`); a turn over with a local server up (`ActivityRules.IsServer`). **Turquoise:** a task the agent filed with `task test`.
 - **The transcript ends the turn.** `TurnResumed` reopens it on a main-thread `api-request`, an assistant line or a `ClaudeLines.WAKE_PREFIXES` line; a system reminder, a local command (`/rename`) or `!` input keeps the agent at its prompt.
-- **Paused:** turn over, nothing running, newest open task touched within the last `OPEN_TASK_TURNS` prompts (a forgotten task would pause the card for ever). Tasks come from the feed and `orch.db`, since the feed carries only the newest.
-- **Finished:** turn over, no subagents or background commands, nothing asked, no recent open task. `RunningCommands` is Claude-only and ends at a final `<task-notification>` or `TaskStop`; a server is not work.
-- **Purple:** `LaneInfo.HoldsLane` or a current tool that `UsesEditor`; beats finished, idle and yellow. **Orange:** queued or paused by the user's hold; the status names `QueuedBehind`.
-- **Yellow:** working with an unread question (`Questions.Find`). **Green:** a turn or subagent running. Never prompted is idle.
-- A missed red: add the agent's real sentence to `MessagesThatLeftTheNextStepToTheUser`, widen `Questions`, check against real turn endings. A long-lived command `IsServer` misses keeps a card green: add it there.
+- **Paused:** turn over and someone other than the user has the next move (a bridge partner, its own listener, an open task from its last `OPEN_TASK_TURNS` prompts); the card names who. **Finished:** turn over, nothing running, nothing asked, no recent open task. A server is not work.
+- **Purple:** `LaneInfo.HoldsLane` or a current tool that `UsesEditor`. **Orange:** queued or paused by the user's hold; the status names `QueuedBehind`. **Yellow:** working with an unread question. **Green:** a turn or subagent running. Never prompted is idle.
+- A wrong card is first a missing fact or a fact ranked too low; add a `StateClassifierTests` case from the real transcript lines before touching `Questions`.
 
 ## Card identity
 
@@ -71,66 +97,76 @@ Another program writes each of these: change a parser only against a real sample
 - `IsHidden`: dismissed only until a newer event; a handed-on session still alive was handed on by mistake and shows again; `ClosedWithNoWindow` holds until a window shows the thread.
 - **Titles:** Claude: a registry name with `nameSource` `user`, else `custom-title` / `agent-name`, else `ai-title`, else the first prompt; never the derived registry name. Codex: `thread_name` from `session_index.jsonl`; an Astra is `BridgeRules.AstraTitle`.
 - **A closed Astra leaves no card** (`LeavesNoClosedCard`, in `Decorate`): skipped, not dismissed, so the thread running again gets its card back; dropped from `GridUndo` too.
+- **Reasoning effort** shows on every card only as a record says it ran ([references/sources.md](references/sources.md), *Reasoning effort*).
 
 ## Close and Ctrl+Z
 
 - `Main.BeginClose` marks the card at once and runs `AgentHub.CloseAgent` off the UI thread. `ClosingAt` animates it until `SettleClose`: gone → dismissed; alive after `CLOSE_WAIT` → refused, back to normal.
 - `WindowRaiser.Close` ends the process itself when it finds no window. A card with no pid is only taken off the grid (`CloseCardWithNoWindow`).
 - `CardClose.CanOffer` (finished, alive, not closing) gates the double-click X; Ctrl+click never closes the Master Agent. `Main.ClickFinished` holds an offering card's raise for `DOUBLE_CLICK_WAIT`, or the raised window takes the second click.
-- `GridUndo` is one history of `UndoStep`s, newest first: a `RemovedCard` (hide, close, clear) or a `DeletedCategory` (`AgentHub.DeleteCategory` records the box and its index). For a card it changes marks only and never starts anything (no agent runs twice); its canvas spot survives because positions live as long as the card's mark. Removed cards keep their numbers reserved (`ReservedNumbers`). Tests: `GridUndoTests`, `CategoryUndoTests`.
+- *Close N windows* on a Shift selection closes each card exactly as its own *Close window* would, leaves out MASTER AGENT, and is one undo step per card.
+- `GridUndo` holds every hand edit of the canvas (a card removed or closed, a box made, deleted, moved, resized, renamed or recoloured, a drag, a group drag, a pin) as an `UndoStep` that gives back its own inverse, with a redo list (Ctrl+Y, Ctrl+Shift+Z). It changes marks and layout only and never starts or closes anything. Details: [references/cards-and-windows.md](references/cards-and-windows.md).
 
 ## Master Agent
 
-Rules `MasterAgent.cs` (`MasterAgentTests`), state `StoreData.MasterAgent`, run by `AgentHub.SettleMasterAgent`. His job: the `master-agent` skill.
+Rules `MasterAgent.cs` (`MasterAgentTests`), state `StoreData.MasterAgent`, run by `AgentHub.SettleMasterAgent`. His job: the `master-agent` skill. Everything else: [references/master-agent.md](references/master-agent.md).
 
 - **Only one.** `CanStartNew` stays false until `Next` says he is gone; `StartNewMasterAgent` checks and sets `StartingAt` under one store lock. `RunningSession` adopts a live session of his kind by id, start mark or name (`NAME`, `SESSION_NAME`) instead of starting another, so rename refuses those names (`IsReservedName`).
 - **Closed means gone:** missing for `GONE_CONFIRM` in the same Windows logon sets `IsWanted` false and leaves no ✕. An earlier logon resumes him; `SessionRestore.IsRestorable` leaves him out of the restore panel.
-- **Starting:** Claude via `FreshCommand` (`-n SESSION_NAME`: a space does not survive Windows Terminal and cmd). Codex has no session id or system-prompt flag and opens no thread until its first prompt, so `start-codex.cmd` (`CodexFreshScript`) opens with `CODEX_START_MARK` and `IsCodexStart` adopts that thread.
-- **Typing into his window:** startup commands (`StartupCommandsFor`) one per tick, once per session, only at his prompt (`NextStartupCommand`: `IsProcessBusy` false, no dialog), since keys typed while a background subagent runs queue as a message. A Codex master's watcher (`CodexMasterWatch`, running `watch.py`) wakes him with a `WAKE_PREFIX` line through `PromptTyping.TypeIfEmpty`.
+- **Starting:** always at `MasterAgent.EFFORT`, as a flag. Claude via `FreshCommand` (`-n SESSION_NAME`: a space does not survive Windows Terminal and cmd). Codex has no session id or system-prompt flag and opens no thread until its first prompt, so `start-codex.cmd` (`CodexFreshScript`) opens with `CODEX_START_MARK` and `IsCodexStart` adopts that thread.
+- **Typing into his window:** startup commands (`StartupCommandsFor`) one per tick, once per session, only at his prompt (`NextStartupCommand`: `IsProcessBusy` false, no dialog) and only into an empty box (`PromptTyping.TypeIfEmpty`), since keys typed while a background subagent runs queue as a message. A Codex master's watcher (`CodexMasterWatch`, running `watch.py`) wakes him with a `WAKE_PREFIX` line the same way.
 - **`MayStartItself`** is false for `--screenshot` and for an `AGENTMANAGER_DATA` run (unless `AGENTMANAGER_MASTER_AGENT=1`); it gates the automatic start, the typing and the watcher, not the menu item. A scratch data folder still reads the real `~/.claude` and adopts the real one by name: point `CLAUDE_CONFIG_DIR` and `CODEX_HOME` at empty folders too.
 - **Dock:** pinned means docked (`CanvasLayout.IsDocked`), rendered in `#canvas-dock` outside `#canvas-world` so pan and zoom never move it; `LiftDocked` parks his spot in `CanvasState.Parked`, `TakeParked` restores it.
 - He and every new agent start in the orchestrator's project (`AgentHub.DefaultFolder`): a session started elsewhere gets none of its hooks or skills.
-- `AgentManager.ico` is drawn from `MasterChip.razor`: change both together.
 
 ## Canvas and page
 
-- **A card never moves by itself:** only a drag or a spawn writes a position (`PlaceNewCards`, `SpotForNewCard`, spawn spots kept for `SPAWN_SPOT_WAIT`). Render reads positions from `Hub.Board()`, never the snapshot, or a tick computed before a drop paints the card back.
-- **Style ownership:** .NET renders `left`, `top` and `z-index`. A drag never touches layout while it lasts: the card (or a box and the cards it carries, `.canvas-carried`) is its own layer (`will-change: translate`) and moves by `style.translate`, written once per frame (`scheduleDrag`), and `left` / `top` are written once, on drop (`commit`; `undo` on Esc). Bridges add that translate to a card's offsets (`bridges.js` `slotOf`). Blazor rewrites a card's whole style attribute, so `fx.flip` (after each render and on style mutations) calls `canvas.reapply` and `bridges.reflow`. Never render a style on `#canvas` or `#canvas-world`: their transform is the view.
-- **Measuring a drag:** frame times inside the page are already flat at the display's rate, so measure the rendering work with a DevTools trace on a scratch run (`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=<n>` with its own `WEBVIEW2_USER_DATA_FOLDER`, `Tracing.start` with the `devtools.timeline` and `cc` categories, the drag driven by `Runtime.evaluate`) and compare `Layout`, `Paint`, `RasterTask`, `Layerize` and `DroppedFrame` before and after.
-- `.scr` and `.num` text belongs to `fx.js`; Blazor renders only `data-text`.
-- `--z` lives on one stylesheet rule (`zoomRule` in `canvas.js`); a variable on `#canvas-world` restyles every node at each zoom step.
-- **At rest it costs nothing:** `fx.stepLoops` steps every infinite CSS animation from a timer, new ones included, reading every animation before writing any (a read after a write recalculates style once per animation), and skips while the page is hidden; a minimized window hides its WebView (`MainWindow` `StateChanged`), or WebView2 keeps drawing it. Never put a SMIL `<animate>` on a filter: it runs every display frame.
-- **Frames are uncapped** (`App.xaml.cs` `BROWSER_ARGUMENTS`, `--disable-frame-rate-limit`): capped, Chromium waits on vsync and queues frames, and a dragged card reached the screen about five frames late. Anything on `requestAnimationFrame` runs as fast as the machine can, so a cosmetic loop runs on a timer (`fx.nextTextFrame`).
-- **An entry animation fills `backwards`,** never `both` or `forwards`: filled, `card-in` held `opacity`, `transform` and `filter` above every rule, so `.card.dimmed` and `.card:hover` did nothing.
-- **The host stays quiet:** `ProcessTable.Capture` reads one process at a time (`EnumProcesses`; `SystemProcessIdInformation` names one it cannot open), never `CreateToolhelp32Snapshot`, which walks every thread on the machine and took a large part of a core every poll on a busy one.
-- CSS classes are global: a collision (`detail`, `body`) breaks the grid and looks like a rendering bug. Prefix component classes.
-- **One colour, one meaning,** from the cards (the scheme heads `app.css`); page chrome is `--accent`. `--claude` / `--codex` mark the kind only through `KindIcon.razor` and the far-zoom wash, never a border, corner or badge. Ask before adding a colour.
-- **Bridges:** a card shows a channel only while `BridgeRules.IsLive`, on an out-of-flow `.bridge` line so its height never changes. `BridgeRules.Links` (`BridgeLinkTests`) picks the traces; `bridges.js` only draws, into two SVGs Blazor renders empty and never fills (`#bridge-under` before the cards, `#bridge-over` after), in canvas units, with a frame loop only during a drag (`bridges.track`).
+Detail: [references/canvas.md](references/canvas.md).
+
+- **A card never moves by itself:** only a drag, a spawn or the user's own Ctrl+Z or redo writes a position (`PlaceNewCards`, `SpotForNewCard`, spawn spots kept for `SPAWN_SPOT_WAIT`; dispatch boxes, the SFX box and a bridge partner's box for spawns). Render reads positions from `Hub.Board()`, never the snapshot, or a tick computed before a drop paints the card back.
+- **Style ownership:** .NET renders `left`, `top` and `z-index`. A drag never touches layout while it lasts: the card (or a box and the cards it carries, `.canvas-carried`) is its own layer and moves by `style.translate`, written once per frame (`scheduleDrag`); `left` / `top` are written once, on drop (`commit`; `undo` on Esc). Blazor rewrites a card's whole style attribute, so `fx.flip` calls `canvas.reapply` and `bridges.reflow`. Never render a style on `#canvas` or `#canvas-world`: their transform is the view.
+- `.scr` and `.num` text belongs to `fx.js`; Blazor renders only `data-text`. `--z` lives on one stylesheet rule (`zoomRule` in `canvas.js`).
+- **At rest it costs nothing:** `fx.stepLoops` steps every infinite CSS animation from a timer, reading every animation before writing any, and skips while the page is hidden; a minimized window hides its WebView. Never put a SMIL `<animate>` on a filter.
+- **Frames are uncapped** (`App.xaml.cs` `BROWSER_ARGUMENTS`, `--disable-frame-rate-limit`), so anything on `requestAnimationFrame` runs as fast as the machine can: a cosmetic loop runs on a timer (`fx.nextTextFrame`).
+- **An entry animation fills `backwards`,** never `both` or `forwards`, or it holds `opacity`, `transform` and `filter` above every rule.
+- **The host stays quiet:** `ProcessTable.Capture` reads one process at a time, never `CreateToolhelp32Snapshot`, which walks every thread on the machine.
+- **Skins** live in their own `skin-<id>.css` under `html[data-skin="<id>"]`, so the plain *Standard* look is untouched by construction; Medieval Retro is the default (`Skins.DEFAULT`); a state keeps its colour in every skin.
 - Keep `Microsoft.AspNetCore.Components.WebView.Wpf` on 9.x (`Directory.Packages.props` says why). WebView2 browser arguments are set once, in `App.xaml.cs`, the same for every copy: a host whose arguments differ from a browser process already running on its data folder fails to start (`0x8007139F`), so a scratch run gets its own `WEBVIEW2_USER_DATA_FOLDER`.
+- `AgentManager.ico` is drawn from `MasterChip.razor`: change both together.
 
-## Chat and the name popup
+## Chat, bridges, send, rename, restore, stats, notes
 
-- `ChatLog` merges the sender's and receivers' records of a message by text within `MERGE_WINDOW`, same sender only (`IsSameSender`); a broadcast is one row whose recipients are counted at the merge, never by splitting on commas. Encrypted Codex text becomes `CodexEncrypted.NOTE` with the ciphertext as `matchText`, or two would merge.
-- `SessionOrigins.Find` runs off the UI thread and never touches the hub's sources. `ChatPanel`'s instance (`ForThisUser`) reads the environment after `ForgetAgentSession`, unlike `App`, so a `CLAUDE_CONFIG_DIR` set only in the launching shell reaches the hub, not the popup.
-- `[Cross-session` notices are dropped only in `ClaudeOrigins`; the tracker still counts them as prompts, and changing that moves the state rules. Codex origins never read user-role `message` items (harness context), and only a rollout's first `session_meta` is its own.
+- **Chat:** `ChatLog` merges the sender's and receivers' records of a message by text within `MERGE_WINDOW`, same sender only (`IsSameSender`); a broadcast is one row ([references/chat.md](references/chat.md)).
+- **Bridges:** a card shows a channel only while `BridgeRules.IsLive`; a mailbox is never a bridge; `BridgeRules.Links` picks the traces and `bridges.js` only draws ([references/bridges.md](references/bridges.md)).
+- **Send** types into the agent's own console (`ConsoleInput.Type`), never the desktop; **Rename** never sets a title, it types `/rename`; **Restore** never runs an agent twice ([references/send-rename-restore.md](references/send-rename-restore.md)).
+- **Stats** are per-agent baselines from the last reset; **notes** go through `NotesStore.Stage`, which keeps snapshots and a trash ([references/stats-notes-sounds.md](references/stats-notes-sounds.md)).
 
-## Send, rename, restore, stats, notes
+## SFX recorder
 
-- **Send** types into the agent's own console (`ConsoleInput.Type`: key events into `CONIN$`, Enter separately), never the desktop. `Delivery.Plan` skips an agent with a dialog open (keys would answer it), uses the inbox for a Claude with no console, and skips a Codex with no known window.
-- **Rename** never sets a title: it types `/rename`, and the name returns through the session's own record (`Main.WarnIfTitleStays` if not). `Composer.Read` finds the box from the caret; Enter goes only when the box `ReadsAs` the command, else the typing is erased. A Claude draft is stashed with Ctrl+S (`PressStash`), never blind (on an empty box it pops an older stash); a Codex draft refuses; in Codex `@` and `$` open pickers that take the Enter. Proven only on scratch CLIs: never test by typing into a live agent.
-- **Restore:** `StoreData.OpenWindows` carries `LogonSession.LogonAt` (logon, not boot: Fast Startup) and `App.SessionEnding` freezes it; an earlier logon moves it to `PendingRestore`. No agent runs twice: the panel leaves out sessions running or in `OrchestratorReader.RelaunchingSessions`, and `resurrect` in `orch.py` skips `running_sessions`.
-- **Stats** are per-agent baselines from the last reset (`StatsTests`): `Latest` keeps a closed card's figures, an older session counts from `FirstEventAt` (not the process start), `RESET_GUARD` ignores a double reset (a duplicate `@key` throws). The lane slice counts `acquire` tool calls, so a background `--until-granted` waiter counts as nothing: measure the queue with `bench.py`.
-- **Notes:** every keystroke goes through `NotesStore.Stage`, which keeps snapshots (`.history/`) and a trash (`.trash/`); no change may bypass them.
+The `s` panel records from the user's microphone, its own headless Claude sets the effect knobs from the user's words, and exports go to `recordings/exports`. Other agents export through the `sfx` MCP tools, which the running manager serves on a named pipe. Internals: [references/sfx-recorder.md](references/sfx-recorder.md); how an agent uses the exports: the `sfx-recorder` skill.
 
 ## Verifying a change
 
 1. `dotnet test AgentManager.Tests`; the rules are pure functions, so add the case there.
-2. **UI:** `AgentManager.exe --screenshot out.png [--delay ms] [--size WxH] [--eval js]` writes `out.png`, `out.window.png` and the script's result as `out.txt` (a returned promise is awaited, so a script can drive several frames). Look at the image before reporting.
-   - Always set `AGENTMANAGER_DATA` to a scratch copy of `state.json`: a drop, toggle or reset saves, and a run on the user's file races their manager's saves.
-   - Drag: `PointerEvent` `pointerdown` on the element, `pointermove` / `pointerup` on `document`; a synthetic drag makes no click. Keys: `keydown`. The name popup: a bubbling `mouseover` on a name (`fx.originHover` is one delegated listener).
-   - A capture leaves out layers that are animating, and `out.window.png` of the WebView is blank: read `getComputedStyle` at set times from a promise. Cost at rest: `document.getAnimations()`.
-   - `bridges.update([{from, to, channel, isActive}])` draws a trace with no real bridge.
-3. **Fake agents:** a synthetic click on a real card raises or closes a real window. Point `AGENTMANAGER_DATA`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` at scratch folders with registry files for windowless dummy processes whose parent has exited (so `WindowRaiser` finds nothing of the user's), a transcript each, and for lanes an `orch-status.json` in a folder listed in `OrchestratorDirs`.
-4. **Console typing:** a scratch CLI on its own config folder and a local fake model server, hosted on a pseudo console so `AttachConsole` works on its pid, with agent variables stripped from its environment.
-5. **A click that "does nothing"** may have worked: `WindowRaiser.Raise` raises a window where it is, perhaps on another monitor, while the log says `raised`.
-6. **A running manager:** README, *Logs and live state*. A screenshot run shares the log, so each write seeks to the end and its lines are tagged. A copy in `Publish/` lacks a change until `publish.cmd` runs again.
+2. **UI:** `AgentManager.exe --screenshot out.png [--delay ms] [--size WxH] [--eval js] [--eval-seconds n]` writes `out.png`, `out.window.png` and the script's result as `out.txt` (a returned promise is awaited). Look at the image before reporting. Always on a scratch `AGENTMANAGER_DATA`.
+3. **Fake agents** for anything that clicks a card; **a scratch CLI on a pseudo console** for anything typed into one.
+4. **A click that "does nothing"** may have worked: `WindowRaiser.Raise` raises a window where it is, perhaps on another monitor.
+5. **A running manager:** README, *Logs and live state*. A copy in `Publish/` lacks a change until `publish.cmd` runs again.
+
+Recipes for each: [references/testing.md](references/testing.md).
+
+## Symptoms
+
+| Symptom | Usual cause | Read |
+|---|---|---|
+| "it says finished but he's waiting on me" / red when nothing is asked | a fact missing or ranked too low (an answer not counted, a partner's unread post, a wait never filed with `task block --on`, a monitor or listener not counted); only then `Questions.FindRequest` | [state-rules.md](references/state-rules.md) |
+| A card flips between two Codex agents, Raise or Close hits the wrong window, "no process id known" | a thread placed on the wrong window, or the daemon taken for a window | [codex-windows.md](references/codex-windows.md) |
+| A new Codex window has no card | an empty-window card not given (`FindEmptyWindows`) | [sources.md](references/sources.md) |
+| A closed card that cannot be closed, or a ✕ left behind | the remembered window, `ClosedWithNoWindow`, `LeavesNoClosedCard` | [cards-and-windows.md](references/cards-and-windows.md) |
+| The canvas lags, or the manager uses CPU at rest | an unstepped looping animation, a SMIL `<animate>` on a filter, a layer left on after a gesture | [canvas.md](references/canvas.md) |
+| The manager closed itself; its log says `Attempting to return wrong pooled instance` | a duplicate `@key` among siblings: Blazor 9 swaps the real error for this one. Key on an identity, never a timestamp | [stats-notes-sounds.md](references/stats-notes-sounds.md) |
+| A second MASTER AGENT, or his window not yellow and named | the one-only rule; startup commands waiting for his prompt and an empty box | [master-agent.md](references/master-agent.md) |
+| A bridge row that never clears, or bridges that make no sense | `BridgeRules.IsLive`, the peer mapping, a mailbox taken for a bridge | [bridges.md](references/bridges.md) |
+| A message missing from the chat, or one row per receiver | the receiver's enqueue line not read, records not merged by text and sender | [sources.md](references/sources.md), [chat.md](references/chat.md) |
+| A probe renumbered the user's cards | it read the real `state.json` mid-write | [testing.md](references/testing.md) |
+| An agent's export "did nothing" | the manager is not running, or the agent opened a second one | [sfx-recorder.md](references/sfx-recorder.md) |

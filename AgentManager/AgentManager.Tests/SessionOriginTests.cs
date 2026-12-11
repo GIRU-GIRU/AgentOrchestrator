@@ -2,6 +2,7 @@ using System.Text.Json;
 using AgentManager.Core.Chat;
 using AgentManager.Core.Claude;
 using AgentManager.Core.Codex;
+using AgentManager.Core.Model;
 using AgentManager.Core.Orchestration;
 using Microsoft.Data.Sqlite;
 
@@ -9,8 +10,8 @@ namespace AgentManager.Tests;
 
 public sealed class CodexEncryptedTests
 {
-    /// <summary>Real shape: a version byte 0x80, a timestamp and the payload, base64url with padding.</summary>
-    internal const string TOKEN = "gAAAAABq6l-UjNOigXQXDesFXkOECM11tOKWf_rDe9ubcuGGR_p6NIVrMWYTXAQSDHaNzM-EpImU2qOygLzzCPxFb6xVaWp7629mgH6sAGTQUgho51pbFMgaSSJSEUBx-_krbBIzHSAnaWI_spHIIo6DRN4F-5GpFDUSd-UwAqm23H6rIISoCdG9rREMwCjfEahff=";
+    /// <summary>Synthetic, in the real shape: a version byte 0x80, a timestamp and the payload, base64url with padding.</summary>
+    internal const string TOKEN = "gAAAAACTestOnly-pTyGJMuHbEL31IeL2HPcHyGcFRl1SPnXNYvMIHa_2o76umfXfKm_r5kJP1VrT-1FJors_6ILi8IHn5kxsC7tVO_HbkQfyy_KV5zjR3j1twdTKWTddB-XhkAS1voQG6yyzyN9zHYIa4UOrGNATMuDJawTgsu8PO-799nKSNrh9UCauSDmLhuVt=";
 
     [Fact]
     public void ATokenIsEncryptedAndPlainWordsAreNot()
@@ -31,7 +32,7 @@ public sealed class CodexEncryptedTests
         var chat = new ChatLog();
         var thread = new CodexThread("rollout.jsonl") { Id = "parent" };
         CodexLines.Apply(SendMessage("call_1", TOKEN), thread, chat, _ => "name");
-        CodexLines.Apply(SendMessage("call_2", TOKEN.Replace("gAAAAABq6l-U", "gAAAAABq6l_N")), thread, chat, _ => "name");
+        CodexLines.Apply(SendMessage("call_2", TOKEN.Replace("gAAAAACTestOnly-", "gAAAAACTestOnly_")), thread, chat, _ => "name");
 
         var rows = chat.Snapshot();
         Assert.Equal(2, rows.Count);
@@ -52,7 +53,7 @@ public sealed class CodexEncryptedTests
         var arguments = JsonSerializer.Serialize(new { target = "diagonal_review", message });
         var line = JsonSerializer.Serialize(new
         {
-            timestamp = "2026-11-03T22:26:30.301Z",
+            timestamp = "2030-01-04T09:01:30.301Z",
             type = "response_item",
             payload = new { type = "function_call", name = "send_message", arguments, call_id = callId },
         });
@@ -62,7 +63,7 @@ public sealed class CodexEncryptedTests
 
 public sealed class ClaudeOriginReaderTests
 {
-    private const string STAMP = "\"timestamp\":\"2026-11-03T17:22:12.000Z\"";
+    private const string STAMP = "\"timestamp\":\"2030-01-03T09:00:00.000Z\"";
 
     [Fact]
     public void MetaHookAndWrappedLinesAreNotPrompts()
@@ -90,11 +91,11 @@ public sealed class ClaudeOriginReaderTests
     {
         var found = Read(
             false,
-            "{\"type\":\"user\"," + STAMP + ",\"message\":{\"content\":\"make the button blue\"}}",
+            "{\"type\":\"user\"," + STAMP + ",\"message\":{\"content\":\"make the parser faster\"}}",
             """{"type":"user","message":{"content":[{"type":"image"},{"type":"text","text":"like this one"}]}}""");
 
-        Assert.Equal(["make the button blue", "like this one"], found.Select(p => p.Text));
-        Assert.Equal(new DateTimeOffset(2026, 11, 3, 17, 22, 12, TimeSpan.Zero), found[0].At!.Value.ToUniversalTime());
+        Assert.Equal(["make the parser faster", "like this one"], found.Select(p => p.Text));
+        Assert.Equal(new DateTimeOffset(2030, 1, 3, 9, 0, 0, TimeSpan.Zero), found[0].At!.Value.ToUniversalTime());
     }
 
     [Fact]
@@ -125,26 +126,26 @@ public sealed class ClaudeOriginReaderTests
         var found = Read(
             true,
             """{"type":"attachment","attachment":{"type":"deferred_tools_delta"}}""",
-            """{"type":"user","isSidechain":true,"message":{"content":"<task>Port the old parser tests</task>"}}""",
+            """{"type":"user","isSidechain":true,"message":{"content":"<task>Port the legacy parser module</task>"}}""",
             """{"type":"user","isSidechain":true,"isMeta":true,"message":{"content":"<system-reminder>hand back</system-reminder>"}}""",
             """{"type":"user","isSidechain":true,"message":{"content":"<agent-message from=\"a\">more</agent-message>"}}""",
             """{"type":"user","isSidechain":true,"message":{"content":[{"type":"tool_result","tool_use_id":"t","content":"output"}]}}""");
 
         var prompt = Assert.Single(found);
-        Assert.Equal("<task>Port the old parser tests</task>", prompt.Text);
+        Assert.Equal("<task>Port the legacy parser module</task>", prompt.Text);
         Assert.Equal("asked by its parent", prompt.Label);
     }
 
     [Fact]
     public void AForkGetsItsDirectiveWithoutTheBoilerplateEveryForkShares()
     {
-        const string OPENING = "<fork-boilerplate>\\nYou are a worker fork.\\n</fork-boilerplate>\\n\\nYour directive: Build the supervisor agent";
+        const string OPENING = "<fork-boilerplate>\\nYou are a worker fork.\\n</fork-boilerplate>\\n\\nYour directive: Build the status agent";
         var found = Read(
             true,
             "{\"type\":\"user\",\"isSidechain\":true,\"message\":{\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t\",\"content\":\"Fork started\"},{\"type\":\"text\",\"text\":\"" + OPENING + "\"}]}}",
             """{"type":"user","isSidechain":true,"message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":"Launching skill"}]}}""");
 
-        Assert.Equal("Build the supervisor agent", Assert.Single(found).Text);
+        Assert.Equal("Build the status agent", Assert.Single(found).Text);
     }
 
     private static List<OriginPrompt> Read(bool isSubagent, params string[] lines)
@@ -156,24 +157,24 @@ public sealed class ClaudeOriginReaderTests
 
 public sealed class CodexOriginReaderTests
 {
-    private const string CHILD_META = """{"timestamp":"2026-11-03T22:25:11.970Z","type":"session_meta","payload":{"id":"child","session_id":"root","parent_thread_id":"root","agent_path":"/root/diagonal_review","agent_nickname":"Mencius"}}""";
+    private const string CHILD_META = """{"timestamp":"2030-01-04T09:00:11.970Z","type":"session_meta","payload":{"id":"child","session_id":"root","parent_thread_id":"root","agent_path":"/root/diagonal_review","agent_nickname":"Mencius"}}""";
 
-    private const string PARENT_META = """{"timestamp":"2026-11-03T22:25:11.970Z","type":"session_meta","payload":{"id":"root","session_id":"root","thread_source":"user"}}""";
+    private const string PARENT_META = """{"timestamp":"2030-01-04T09:00:11.970Z","type":"session_meta","payload":{"id":"root","session_id":"root","thread_source":"user"}}""";
 
-    private const string INHERITED_USER = """{"timestamp":"2026-11-03T22:25:11.990Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Run .claude/scripts/orch.cmd inbox x"}]}}""";
+    private const string INHERITED_USER = """{"timestamp":"2030-01-04T09:00:11.990Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Run .claude/scripts/orch.cmd inbox x"}]}}""";
 
     [Fact]
     public void AUserMessageItemIsAPromptAndTheHarnesssAreNot()
     {
         var found = Read(
             PARENT_META,
-            """{"timestamp":"2026-11-03T13:37:03Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"# AGENTS.md instructions for C:\\x"}]}}""",
-            """{"timestamp":"2026-11-03T13:37:04Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"# AGENTS.md instructions for C:\\x"}]}}}""",
-            """{"timestamp":"2026-11-03T13:37:05Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"make the logo bigger"}]}}}""",
-            """{"timestamp":"2026-11-03T13:37:06Z","type":"event_msg","payload":{"type":"user_message","message":"and slower"}}""",
-            """{"timestamp":"2026-11-03T13:37:07Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","aggregated_output":"\"UserMessage\""}}}""");
+            """{"timestamp":"2030-01-02T09:00:03Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"# AGENTS.md instructions for C:\\x"}]}}""",
+            """{"timestamp":"2030-01-02T09:00:04Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"# AGENTS.md instructions for C:\\x"}]}}}""",
+            """{"timestamp":"2030-01-02T09:00:05Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"make the font bigger"}]}}}""",
+            """{"timestamp":"2030-01-02T09:00:06Z","type":"event_msg","payload":{"type":"user_message","message":"and slower"}}""",
+            """{"timestamp":"2030-01-02T09:00:07Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","aggregated_output":"\"UserMessage\""}}}""");
 
-        Assert.Equal(["make the logo bigger", "and slower"], found.Select(p => p.Text));
+        Assert.Equal(["make the font bigger", "and slower"], found.Select(p => p.Text));
     }
 
     [Fact]
@@ -207,10 +208,10 @@ public sealed class CodexOriginReaderTests
     public void AnOlderSubagentGotItsTaskAsAUserMessage()
     {
         var found = Read(
-            """{"timestamp":"2026-10-18T04:07:46Z","type":"session_meta","payload":{"id":"child","parent_thread_id":"root","agent_nickname":"Leibniz"}}""",
+            """{"timestamp":"2030-01-01T09:00:46Z","type":"session_meta","payload":{"id":"child","parent_thread_id":"root","agent_nickname":"Leibniz"}}""",
             PARENT_META,
             INHERITED_USER,
-            """{"timestamp":"2026-10-18T04:07:47Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"Own caching improvements"}]}}}""");
+            """{"timestamp":"2030-01-01T09:00:47Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"Own caching improvements"}]}}}""");
 
         Assert.Equal("Own caching improvements", Assert.Single(found).Text);
     }
@@ -233,7 +234,7 @@ public sealed class CodexOriginReaderTests
             : [new { type = "input_text", text = header }, new { type = "encrypted_content", encrypted_content = token }];
         return JsonSerializer.Serialize(new
         {
-            timestamp = "2026-11-03T22:25:13.494Z",
+            timestamp = "2030-01-04T09:00:13.494Z",
             type = "response_item",
             payload = new { type = "agent_message", author, recipient, content },
         });
@@ -248,24 +249,24 @@ public sealed class CodexOriginReaderTests
 
 public sealed class OrchestratorBriefTests
 {
-    private const string POINTER = "Run .claude/scripts/orch.cmd --as astra-search-index inbox search-index and do what it says. Put --as astra-search-index before the command word on every orch.cmd call in this job.";
+    private const string POINTER = "Run .claude/scripts/orch.cmd --as astra-parser-rewrite inbox parser-rewrite and do what it says. Put --as astra-parser-rewrite before the command word on every orch.cmd call in this job.";
 
     [Fact]
     public void APointerNamesTheChannelAndWhoReadsIt()
     {
         var pointer = OrchestratorBriefs.PointerIn(POINTER);
 
-        Assert.Equal("search-index", pointer?.Work);
-        Assert.Equal("agent:astra-search-index", pointer?.Reader);
-        Assert.Equal("api-docs", OrchestratorBriefs.PointerIn("Run `.claude/scripts/orch.cmd inbox api-docs` and do what it says")?.Work);
-        Assert.Null(OrchestratorBriefs.PointerIn("Run `.claude/scripts/orch.cmd inbox api-docs` and do what it says")?.Reader);
+        Assert.Equal("parser-rewrite", pointer?.Work);
+        Assert.Equal("agent:astra-parser-rewrite", pointer?.Reader);
+        Assert.Equal("login-flow", OrchestratorBriefs.PointerIn("Run `.claude/scripts/orch.cmd inbox login-flow` and do what it says")?.Work);
+        Assert.Null(OrchestratorBriefs.PointerIn("Run `.claude/scripts/orch.cmd inbox login-flow` and do what it says")?.Reader);
     }
 
     [Fact]
     public void APromptThatIsAJobOfItsOwnIsNotAPointer()
     {
-        Assert.Null(OrchestratorBriefs.PointerIn("make the button bluer"));
-        Assert.Null(OrchestratorBriefs.PointerIn("Check orch.cmd inbox api-docs, then " + new string('x', 500)));
+        Assert.Null(OrchestratorBriefs.PointerIn("make the parser faster still"));
+        Assert.Null(OrchestratorBriefs.PointerIn("Check orch.cmd inbox login-flow, then " + new string('x', 500)));
     }
 
     [Fact]
@@ -273,15 +274,15 @@ public sealed class OrchestratorBriefTests
     {
         var rows = new[]
         {
-            Row("channel:search", "Message on search from the claude [claude:40:1]:\n# Search brief"),
-            Row("agent:astra-search", "Message on search from the claude [claude:40:1]:\nTimings, read from the assets"),
-            Row("claude:40:1", "Message on search from  [agent:astra-search]:\nBrief received."),
+            Row("channel:indexer", "Message on indexer from the claude [claude:40:1]:\n# Parser brief"),
+            Row("agent:astra-indexer", "Message on indexer from the claude [claude:40:1]:\nTimings, read from the assets"),
+            Row("claude:40:1", "Message on indexer from  [agent:astra-indexer]:\nBrief received."),
         };
 
-        var brief = Assert.Single(OrchestratorBriefs.Pick(rows, new InboxPointer("search", "agent:astra-search"), 2));
+        var brief = Assert.Single(OrchestratorBriefs.Pick(rows, new InboxPointer("indexer", "agent:astra-indexer"), 2));
 
-        Assert.Equal("# Search brief", brief.Text);
-        Assert.Equal("brief from the claude on #search", brief.Label);
+        Assert.Equal("# Parser brief", brief.Text);
+        Assert.Equal("brief from the claude on #indexer", brief.Label);
     }
 
     [Fact]
@@ -289,13 +290,13 @@ public sealed class OrchestratorBriefTests
     {
         var rows = new[]
         {
-            Row("agent:astra-search", "Message on search from  [agent:astra-search]:\nmy own words"),
-            Row("agent:astra-search", "Message on other from the claude [claude:40:1]:\nanother job"),
-            Row("agent:astra-search", "Message on search from the claude [claude:40:1]:\nthe first ask"),
-            Row("agent:astra-search", "Message on search from the claude [claude:40:1]:\nthe conversation"),
+            Row("agent:astra-indexer", "Message on indexer from  [agent:astra-indexer]:\nmy own words"),
+            Row("agent:astra-indexer", "Message on other from the claude [claude:40:1]:\nanother job"),
+            Row("agent:astra-indexer", "Message on indexer from the claude [claude:40:1]:\nthe first ask"),
+            Row("agent:astra-indexer", "Message on indexer from the claude [claude:40:1]:\nthe conversation"),
         };
 
-        var brief = Assert.Single(OrchestratorBriefs.Pick(rows, new InboxPointer("search", "agent:astra-search"), 2));
+        var brief = Assert.Single(OrchestratorBriefs.Pick(rows, new InboxPointer("indexer", "agent:astra-indexer"), 2));
 
         Assert.Equal("the first ask", brief.Text);
     }
@@ -303,7 +304,7 @@ public sealed class OrchestratorBriefTests
     [Fact]
     public void ANamedOwnerIsAPointerButOnlyAnAstraSaysItsChannel()
     {
-        Assert.Equal(new InboxPointer("search", "agent:astra-search"), OrchestratorBriefs.PointerOfOwner("agent:astra-search"));
+        Assert.Equal(new InboxPointer("indexer", "agent:astra-indexer"), OrchestratorBriefs.PointerOfOwner("agent:astra-indexer"));
         Assert.Equal(new InboxPointer(null, "agent:helper"), OrchestratorBriefs.PointerOfOwner("agent:helper"));
         Assert.Null(OrchestratorBriefs.PointerOfOwner("claude:40:1"));
     }
@@ -319,11 +320,11 @@ public sealed class SessionOriginsTests : IDisposable
 {
     private const string SESSION = "11111111-2222-3333-4444-555555555555";
 
-    private const string ROOT = "01a1a1a0-ab8b-7772-9eab-d5df36ed21e8";
+    private const string ROOT = "00000000-0000-7000-8000-000000000003";
 
-    private const string CHILD = "01a1a384-3113-7af3-88ed-2a6dc7c3955a";
+    private const string CHILD = "00000000-0000-7000-8000-000000000004";
 
-    private const string POINTER = "Run .claude/scripts/orch.cmd --as astra-search inbox search and do what it says.";
+    private const string POINTER = "Run .claude/scripts/orch.cmd --as astra-indexer inbox indexer and do what it says.";
 
     private readonly string dir = Path.Combine(Path.GetTempPath(), "am-origins-" + Guid.NewGuid().ToString("N"));
 
@@ -336,7 +337,7 @@ public sealed class SessionOriginsTests : IDisposable
     public SessionOriginsTests()
     {
         project = Path.Combine(dir, "claude", "projects", "C--work");
-        day = Path.Combine(dir, "codex", "sessions", "2026", "11", "03");
+        day = Path.Combine(dir, "codex", "sessions", "2030", "01", "02");
         Directory.CreateDirectory(project);
         Directory.CreateDirectory(day);
         Directory.CreateDirectory(Path.Combine(dir, "state"));
@@ -381,11 +382,11 @@ public sealed class SessionOriginsTests : IDisposable
     {
         var subagents = Path.Combine(project, SESSION, "subagents");
         Directory.CreateDirectory(subagents);
-        File.WriteAllLines(Path.Combine(subagents, "agent-a400163e62349b83a.jsonl"), [Typed("Port the old parser tests")]);
+        File.WriteAllLines(Path.Combine(subagents, "agent-a400163e62349b83a.jsonl"), [Typed("Port the legacy parser module")]);
 
         var shown = origins.Find("claude-sub:a400163e62349b83a", null, []);
 
-        Assert.Equal("Port the old parser tests", Assert.Single(shown.Prompts).Text);
+        Assert.Equal("Port the legacy parser module", Assert.Single(shown.Prompts).Text);
         Assert.Equal("asked by its parent", shown.Prompts[0].Label);
     }
 
@@ -403,11 +404,11 @@ public sealed class SessionOriginsTests : IDisposable
     public void AnAstraShowsThePointerOnceAndTheBriefItRead()
     {
         WriteRoot(POINTER, POINTER, "what" + POINTER, "cont");
-        WriteInbox(("channel:search", "Message on search from the claude [claude:40:1]:\n# Search brief"));
+        WriteInbox(("channel:indexer", "Message on indexer from the claude [claude:40:1]:\n# Parser brief"));
 
         var shown = origins.Find("codex:" + ROOT, null, [Path.Combine(dir, "state")]);
 
-        Assert.Equal([POINTER, "# Search brief", "cont"], shown.Prompts.Select(p => p.Text));
+        Assert.Equal([POINTER, "# Parser brief", "cont"], shown.Prompts.Select(p => p.Text));
         Assert.Equal("Codex thread", shown.What);
     }
 
@@ -448,7 +449,7 @@ public sealed class SessionOriginsTests : IDisposable
     public void AnOwnerWithNoSessionIsAPlainLine()
     {
         Assert.False(string.IsNullOrEmpty(origins.Find("orch:claude:40:1", null, []).Note));
-        Assert.Contains("Codex", origins.Find("orch:codex:13284:1", null, []).Note);
+        Assert.Contains("Codex", origins.Find("orch:codex:606:1", null, []).Note);
     }
 
     [Fact]
@@ -472,20 +473,20 @@ public sealed class SessionOriginsTests : IDisposable
     [Fact]
     public void AnAstraOwnerWithNoThreadStillHasItsBrief()
     {
-        WriteInbox(("channel:search", "Message on search from the claude [claude:40:1]:\n# Search brief"));
+        WriteInbox(("channel:indexer", "Message on indexer from the claude [claude:40:1]:\n# Parser brief"));
 
-        var shown = origins.Find("orch:agent:astra-search", null, [Path.Combine(dir, "state")]);
+        var shown = origins.Find("orch:agent:astra-indexer", null, [Path.Combine(dir, "state")]);
 
-        Assert.Equal("# Search brief", Assert.Single(shown.Prompts).Text);
+        Assert.Equal("# Parser brief", Assert.Single(shown.Prompts).Text);
     }
 
     [Fact]
     public void ALongPromptIsTrimmedAtASpaceAndSaysHowMuchWasLeft()
     {
-        var (text, cut) = SessionOrigins.Trim(string.Join(' ', Enumerable.Repeat("lorem", 200)), 100);
+        var (text, cut) = SessionOrigins.Trim(string.Join(' ', Enumerable.Repeat("parser", 200)), 100);
 
         Assert.True(text.Length <= 100);
-        Assert.EndsWith("lorem", text);
+        Assert.EndsWith("parser", text);
         Assert.True(cut > 0);
         Assert.Equal(("short\n\nlines", 0), SessionOrigins.Trim("  short\r\n\r\n\r\n\r\nlines\n", 100));
     }
@@ -500,27 +501,27 @@ public sealed class SessionOriginsTests : IDisposable
 
     private static string Typed(string text)
     {
-        return JsonSerializer.Serialize(new { type = "user", timestamp = "2026-11-03T17:22:12.000Z", message = new { content = text } });
+        return JsonSerializer.Serialize(new { type = "user", timestamp = "2030-01-03T09:00:00.000Z", message = new { content = text } });
     }
 
     private void WriteRoot(params string[] prompts)
     {
-        var meta = JsonSerializer.Serialize(new { timestamp = "2026-11-03T13:37:03Z", type = "session_meta", payload = new { id = ROOT, session_id = ROOT, thread_source = "user" } });
+        var meta = JsonSerializer.Serialize(new { timestamp = "2030-01-02T09:00:03Z", type = "session_meta", payload = new { id = ROOT, session_id = ROOT, thread_source = "user" } });
         var lines = prompts.Select(prompt => JsonSerializer.Serialize(new
         {
-            timestamp = "2026-11-03T13:37:04Z",
+            timestamp = "2030-01-02T09:00:04Z",
             type = "event_msg",
             payload = new { type = "item_completed", item = new { type = "UserMessage", content = new[] { new { type = "text", text = prompt } } } },
         }));
-        File.WriteAllLines(Path.Combine(day, $"rollout-2026-11-03T13-37-03-{ROOT}.jsonl"), lines.Prepend(meta));
+        File.WriteAllLines(Path.Combine(day, $"rollout-2030-01-02T09-00-03-{ROOT}.jsonl"), lines.Prepend(meta));
     }
 
     private void WriteChild()
     {
-        var meta = JsonSerializer.Serialize(new { timestamp = "2026-11-03T22:25:11Z", type = "session_meta", payload = new { id = CHILD, session_id = ROOT, parent_thread_id = ROOT, agent_path = "/root/diagonal_review", agent_nickname = "Mencius" } });
+        var meta = JsonSerializer.Serialize(new { timestamp = "2030-01-04T09:00:11Z", type = "session_meta", payload = new { id = CHILD, session_id = ROOT, parent_thread_id = ROOT, agent_path = "/root/diagonal_review", agent_nickname = "Mencius" } });
         var task = JsonSerializer.Serialize(new
         {
-            timestamp = "2026-11-03T22:25:13Z",
+            timestamp = "2030-01-04T09:00:13Z",
             type = "response_item",
             payload = new
             {
@@ -530,7 +531,7 @@ public sealed class SessionOriginsTests : IDisposable
                 content = new object[] { new { type = "input_text", text = "Message Type: NEW_TASK\nPayload:\n" }, new { type = "encrypted_content", encrypted_content = CodexEncryptedTests.TOKEN } },
             },
         });
-        File.WriteAllLines(Path.Combine(day, $"rollout-2026-11-03T22-25-11-{CHILD}.jsonl"), [meta, task]);
+        File.WriteAllLines(Path.Combine(day, $"rollout-2030-01-04T09-00-11-{CHILD}.jsonl"), [meta, task]);
     }
 
     private void WriteInbox(params (string Owner, string Text)[] rows)

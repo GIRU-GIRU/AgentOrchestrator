@@ -10,7 +10,7 @@ class SOrchestratorPanel;
 class SWidget;
 
 /**
- * Orch.SelfTest: reads back what the chip and the panel really show and writes it to Saved/Orchestration/editors/, so the
+ * AgentOrchestrator.SelfTest: reads back what the chip and the panel really show and writes it to Saved/Orchestration/editors/, so the
  * Master Agent can check them without anyone looking. It runs over several frames, because a tab it has just opened is not on screen until
  * Slate lays it out, and selftest.json is written last, so its appearance means the run is over. It sets no hold and runs no orch command.
  */

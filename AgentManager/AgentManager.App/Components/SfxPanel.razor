@@ -1,0 +1,1861 @@
+@using System.Globalization
+@using System.Runtime.InteropServices
+@using AgentManager.Core
+@using AgentManager.Core.Sfx
+@implements IAsyncDisposable
+@inject AgentHub Hub
+@inject RecordingsStore Store
+@inject SfxAgent Agent
+@inject SfxGameHandoff Handoff
+@inject SfxRecorderLink Link
+@inject SfxAsking Asking
+@inject IJSRuntime JS
+
+<div class="sfx-backdrop" @onmousedown="() => isBackdropPressed = true" @onclick="OnBackdrop">
+    <section class="sfx-panel" @onmousedown:stopPropagation="true" @onclick:stopPropagation="true">
+        <div class="sfx-head">
+            <span class="panel-title">┤ SFX RECORDER ├</span>
+            <select class="sfx-device" title="The microphone the recorder listens to" disabled="@(isRecording || devices.Length == 0)" @onchange="ChangeDeviceAsync">
+                @if (devices.Length == 0)
+                {
+                    <option>@(error is null ? "opening the microphone…" : "no microphone")</option>
+                }
+                @foreach (var device in devices)
+                {
+                    <option value="@device.Id" selected="@(device.Id == deviceId)">@device.Label</option>
+                }
+            </select>
+            <canvas id="sfx-meter" class="sfx-meter" title="Input level. Keep the loudest moments under -6 dB; CLIP means the take hit full scale and is distorted: turn the mic's gain down."></canvas>
+            <span class="spacer"></span>
+            <span class="dim sfx-keys">r rec · space play · o original · l loop · 1-9 clip · ctrl+z undo</span>
+            <button class="mini" title="Open the recordings folder: takes/ holds every raw take as recorded, exports/ the processed clips, each beside the JSON that made it" @onclick="OpenFolder">folder</button>
+            <button class="x" title="Close (Esc or s)" @onclick="CloseAsync">✕</button>
+        </div>
+
+        @if (error is not null)
+        {
+            <div class="sfx-error">⚠ @error</div>
+        }
+
+        <div class="sfx-body">
+            <aside class="sfx-takes">
+                <div class="sfx-takes-head">
+                    <span class="sfx-section-title">TAKES <span class="dim">@takes.Count</span></span>
+                    <span class="spacer"></span>
+                    <button class="sfx-add" title="A new character (ZOMBIE, GOLEM…): its folders and takes go inside it" @onclick="StartNewCharacter">+ character</button>
+                </div>
+                @if (IsEditing(EditKind.NewCharacter, "", ""))
+                {
+                    <input class="sfx-rename sfx-name-box" @ref="editBox" maxlength="@RecordingsStore.MAX_PLACE_CHARS" placeholder="character name, Enter" data-before="" @onchange="CommitEdit" @onkeydown="OnNameBoxKey" @onblur="StopEdit" />
+                }
+                @foreach (var character in characters)
+                {
+                    var who = character.Name;
+                    var whoKey = PlaceKey(who, "");
+                    <div class="sfx-group character @(dropTarget == whoKey ? "drop" : "")" @ondragenter="() => dropTarget = whoKey" @ondragenter:preventDefault="true" @ondragenter:stopPropagation="true" @ondragover:preventDefault="true" @ondrop='() => Drop(who, "")' @ondrop:stopPropagation="true">
+                        @if (IsEditing(EditKind.Character, who, ""))
+                        {
+                            <input class="sfx-rename sfx-name-box" @ref="editBox" maxlength="@RecordingsStore.MAX_PLACE_CHARS" value="@who" data-before="@who" @onchange="CommitEdit" @onkeydown="OnNameBoxKey" @onblur="StopEdit" />
+                        }
+                        else
+                        {
+                            <div class="sfx-group-row @(IsOpen(who, "") ? "open" : "")" title="@who: click to record into it, double-click to rename, drag a take here to file it" @onclick='() => OpenPlaceAsync(who, "")' @ondblclick='() => StartRename(who, "")'>
+                                <button class="sfx-caret" title="@(character.IsCollapsed ? "Show" : "Fold") @who" @onclick='() => Fold(who, "", !character.IsCollapsed)' @onclick:stopPropagation="true" @ondblclick:stopPropagation="true">@(character.IsCollapsed ? "▸" : "▾")</button>
+                                <span class="sfx-group-name">@who</span>
+                                <span class="sfx-group-count">@takes.Count(t => IsSame(t.Character, who))</span>
+                                <span class="sfx-group-tools" @ondblclick:stopPropagation="true">
+                                    <button title="A new folder in @who" @onclick="() => StartNewFolder(who)" @onclick:stopPropagation="true">+</button>
+                                    <button title="Rename @who" @onclick='() => StartRename(who, "")' @onclick:stopPropagation="true">✎</button>
+                                    <button class="@(armedRemove == whoKey ? "armed" : "")" title="Remove @who and its folders; no take is deleted, they become unfiled" @onclick='() => Remove(who, "")' @onclick:stopPropagation="true">@(armedRemove == whoKey ? "remove?" : "✕")</button>
+                                </span>
+                            </div>
+                        }
+                        @if (IsEditing(EditKind.NewFolder, who, ""))
+                        {
+                            <input class="sfx-rename sfx-name-box in-folder" @ref="editBox" maxlength="@RecordingsStore.MAX_PLACE_CHARS" placeholder="folder name, Enter" data-before="" @onchange="CommitEdit" @onkeydown="OnNameBoxKey" @onblur="StopEdit" />
+                        }
+                        @if (!character.IsCollapsed)
+                        {
+                            @foreach (var folder in character.Folders)
+                            {
+                                var what = folder.Name;
+                                var whatKey = PlaceKey(who, what);
+                                var inside = TakesIn(who, what);
+                                <div class="sfx-group folder @(dropTarget == whatKey ? "drop" : "")" @ondragenter="() => dropTarget = whatKey" @ondragenter:preventDefault="true" @ondragenter:stopPropagation="true" @ondragover:preventDefault="true" @ondrop="() => Drop(who, what)" @ondrop:stopPropagation="true">
+                                    @if (IsEditing(EditKind.Folder, who, what))
+                                    {
+                                        <input class="sfx-rename sfx-name-box" @ref="editBox" maxlength="@RecordingsStore.MAX_PLACE_CHARS" value="@what" data-before="@what" @onchange="CommitEdit" @onkeydown="OnNameBoxKey" @onblur="StopEdit" />
+                                    }
+                                    else
+                                    {
+                                        <div class="sfx-group-row @(IsOpen(who, what) ? "open" : "")" title="@who / @what: click to record into it, double-click to rename, drag a take here to file it" @onclick="() => OpenPlaceAsync(who, what)" @ondblclick="() => StartRename(who, what)">
+                                            <button class="sfx-caret" title="@(folder.IsCollapsed ? "Show" : "Fold") @what" @onclick="() => Fold(who, what, !folder.IsCollapsed)" @onclick:stopPropagation="true" @ondblclick:stopPropagation="true">@(folder.IsCollapsed ? "▸" : "▾")</button>
+                                            <span class="sfx-group-name">@what</span>
+                                            <span class="sfx-group-count">@inside.Count</span>
+                                            <span class="sfx-group-tools" @ondblclick:stopPropagation="true">
+                                                <button title="Rename @what" @onclick="() => StartRename(who, what)" @onclick:stopPropagation="true">✎</button>
+                                                <button class="@(armedRemove == whatKey ? "armed" : "")" title="Remove the folder; no take is deleted, they stay in @who" @onclick="() => Remove(who, what)" @onclick:stopPropagation="true">@(armedRemove == whatKey ? "remove?" : "✕")</button>
+                                            </span>
+                                        </div>
+                                    }
+                                    @if (!folder.IsCollapsed)
+                                    {
+                                        @foreach (var info in inside)
+                                        {
+                                            @TakeRow(info)
+                                        }
+                                        @if (inside.Count == 0)
+                                        {
+                                            <div class="dim sfx-take-none">empty</div>
+                                        }
+                                    }
+                                </div>
+                            }
+                            @foreach (var info in TakesIn(who, ""))
+                            {
+                                @TakeRow(info)
+                            }
+                        }
+                    </div>
+                }
+                @if (characters.Count > 0)
+                {
+                    <div class="sfx-group unfiled @(dropTarget == UNFILED_KEY ? "drop" : "")" @ondragenter="() => dropTarget = UNFILED_KEY" @ondragenter:preventDefault="true" @ondragenter:stopPropagation="true" @ondragover:preventDefault="true" @ondrop='() => Drop("", "")' @ondrop:stopPropagation="true">
+                        <div class="sfx-group-row @(IsOpen("", "") ? "open" : "")" title="Takes in no character: click to record here, drag a take here to unfile it" @onclick='() => OpenPlaceAsync("", "")'>
+                            <span class="sfx-caret"></span>
+                            <span class="sfx-group-name">unfiled</span>
+                            <span class="sfx-group-count">@TakesIn("", "").Count</span>
+                        </div>
+                        @foreach (var info in TakesIn("", ""))
+                        {
+                            @TakeRow(info)
+                        }
+                    </div>
+                }
+                else
+                {
+                    @foreach (var info in takes)
+                    {
+                        @TakeRow(info)
+                    }
+                }
+                @if (takes.Count == 0)
+                {
+                    <div class="dim sfx-take-none">no takes yet</div>
+                }
+                @if (trash.Count > 0)
+                {
+                    <button class="sfx-trash-toggle" @onclick="() => showTrash = !showTrash">@(showTrash ? "▾" : "▸") trash (@trash.Count)</button>
+                    @if (showTrash)
+                    {
+                        @foreach (var info in trash)
+                        {
+                            var id = info.Id;
+                            <div class="sfx-take-row trashed" @key="@("trash-" + id)">
+                                <span class="sfx-take-when">@TakeLabel(info)</span>
+                                <button class="sfx-take-restore" title="Back to @PlaceName(info.Character, info.Folder)" @onclick="() => Restore(id)">restore</button>
+                            </div>
+                        }
+                    }
+                }
+            </aside>
+
+            <div class="sfx-main">
+                <div class="sfx-transport">
+                    <button class="sfx-rec @(isRecording ? "on" : "")" disabled="@(!isMicReady)" title="Record (r) into @PlaceName(recordCharacter, recordFolder). Make as many sounds as you like in one take: it is split into clips at the silences." @onclick="ToggleRecordAsync">@(isRecording ? "■ stop" : "● rec") <span class="dim">r</span></button>
+                    @if (characters.Count > 0)
+                    {
+                        <span class="sfx-rec-into" title="Where the next take goes: click a character or folder in the list to change it">into @PlaceName(recordCharacter, recordFolder)</span>
+                    }
+                    @if (LoadedTake is { } current && !isRecording)
+                    {
+                        <input class="sfx-rename sfx-take-name" maxlength="@RecordingsStore.MAX_TITLE_CHARS" placeholder="name this take" title="The take's name (Enter keeps it, Esc goes back); recorded @current.At.ToLocalTime().ToString("MMM d HH:mm", CultureInfo.InvariantCulture), its file stays @(current.Id).wav" value="@current.Title" data-before="@current.Title" @onchange="RenameTake" />
+                        @if (characters.Count > 0)
+                        {
+                            <select class="sfx-place" title="Where this take is filed; you can also drag it onto a character or folder in the list" value="@PlaceValue(current)" @onchange="PlaceCurrent">
+                                <option value="">unfiled</option>
+                                @for (var c = 0; c < characters.Count; c++)
+                                {
+                                    var character = characters[c];
+                                    <option value="@($"{c}")">@character.Name</option>
+                                    @for (var f = 0; f < character.Folders.Count; f++)
+                                    {
+                                        <option value="@($"{c}/{f}")">@character.Name / @character.Folders[f].Name</option>
+                                    }
+                                }
+                            </select>
+                        }
+                    }
+                    <span class="sfx-take-title">@TakeTitle</span>
+                    <span class="spacer"></span>
+                    <button class="mini" disabled="@(!history.CanUndo)" title="Undo a crop, a version or a knob (ctrl+z)" @onclick="UndoAsync">↶ undo</button>
+                    <button class="mini" disabled="@(!history.CanRedo)" title="Redo (ctrl+y)" @onclick="RedoAsync">↷ redo</button>
+                    <button class="mini" disabled="@(takeId is null || isRecording)" title="Find the sounds in the take again, one clip each" @onclick="AutoSplitAsync">auto-split</button>
+                    <button class="mini" disabled="@(takeId is null || isRecording)" title="One clip: the whole take" @onclick="WholeTakeAsync">whole take</button>
+                </div>
+
+                <canvas id="sfx-take" class="sfx-take-wave"></canvas>
+
+                <div class="sfx-clips">
+                    @for (var i = 0; i < regions.Count; i++)
+                    {
+                        var index = i;
+                        <button class="sfx-clip @(index == selected ? "on" : "")" @onclick="() => SelectClipAsync(index)">@((index + 1).ToString("D2", CultureInfo.InvariantCulture)) <span class="dim">@Seconds(regions[index].Length)</span></button>
+                    }
+                    @if (regions.Count > 0)
+                    {
+                        <button class="mini" title="Remove this clip (Del). The take keeps the sound." @onclick="DeleteClipAsync">✕ clip</button>
+                    }
+                    <span class="dim sfx-hint">@(takeId is null ? "" : "drag an edge to crop · drag empty space for a new clip · wheel zooms · double-click a clip to zoom to it")</span>
+                </div>
+
+                <canvas id="sfx-out" class="sfx-out-wave"></canvas>
+
+                <div class="sfx-play">
+                    <button class="sfx-go @(playing == "fx" ? "on" : "")" disabled="@(regions.Count == 0 || isRecording)" title="Play the clip as the agent made it (space): exactly what an export writes" @onclick='() => PlayAsync("fx")'>@(playing == "fx" ? "■" : "▶") play <span class="sfx-go-key">space</span></button>
+                    <button class="sfx-original @(playing == "raw" ? "on" : "")" disabled="@(takeId is null || isRecording)" title="Your recording as it was, no effects (o)" @onclick='() => PlayAsync("raw")'>@(playing == "raw" ? "■" : "▶") original <span class="sfx-go-key">o</span></button>
+                    <button class="mini @(isLooping ? "on" : "")" title="Loop playback (l): every change is heard on the next pass" @onclick="ToggleLoopAsync">⟲ loop</button>
+                    <button class="mini @(isSpectrum ? "on" : "")" title="Show the processed clip as a spectrogram: frequency up, time across" @onclick="ToggleSpectrumAsync">spectrogram</button>
+                    <span class="sfx-stats @(stats?.IsBroken == true ? "bad" : "")">@RenderLine</span>
+                </div>
+
+                <div class="sfx-chat" id="sfx-chat">
+                    <div class="sfx-chat-head">
+                        <span class="sfx-section-title">SFX AGENT</span>
+                        <span class="sfx-voice-of" title="Each character has its own voice: open a character in the list, or load one of its takes, to work on its voice">@(voiceCharacter.Length == 0 ? "unfiled voice" : voiceCharacter + "'s voice")</span>
+                        <span class="dim">@VersionLine</span>
+                        <span class="spacer"></span>
+                        <button class="mini @(showLessons ? "on" : "")" title="What the agent has learned about your taste from your ▲, ▼, exports and corrections; delete a wrong one or give it a direction" @onclick="() => showLessons = !showLessons">learned @lessons.Count</button>
+                        <button class="mini" disabled="@((conversation.Count == 0 && SameValues(recipe, SfxKnobs.Neutral())) || isAsking)" title="Start this character's voice over: the agent forgets it (it is kept in recordings/conversations) and the knobs go back to the clip as recorded. Other characters keep theirs." @onclick="NewVoiceAsync">new voice</button>
+                    </div>
+                    @if (showLessons)
+                    {
+                        <div class="sfx-lessons">
+                            @if (lessons.Count == 0)
+                            {
+                                <div class="dim">Nothing learned yet. Rate versions with ▲ and ▼, or type a direction below; the agent keeps what it learns for every voice after this one.</div>
+                            }
+                            @for (var i = 0; i < lessons.Count; i++)
+                            {
+                                var index = i;
+                                var lesson = lessons[i];
+                                var isRule = lesson.StartsWith(SfxAgent.USER_LESSON, StringComparison.Ordinal);
+                                <div class="sfx-lesson @(isRule ? "rule" : "")" @key="@("lesson-" + index + lesson)">
+                                    <span class="sfx-lesson-text">@(isRule ? "your rule: " + lesson[SfxAgent.USER_LESSON.Length..] : lesson)</span>
+                                    <button class="sfx-take-delete" title="Forget this (the list before is kept in recordings/lessons-history)" @onclick="() => ForgetLesson(index)">✕</button>
+                                </div>
+                            }
+                            <input class="sfx-teach" placeholder="give it a direction, e.g. never slow my voice down (Enter)" value="@teach" @oninput="e => teach = e.Value?.ToString() ?? string.Empty" @onkeydown="OnTeachKey" />
+                        </div>
+                    }
+                    @if (conversation.Count == 0 && !isAsking)
+                    {
+                        <div class="sfx-chat-empty">
+                            <div>1. press <b>r</b>, make the sound (as many as you like, with a pause between), press <b>r</b> again</div>
+                            <div>2. tell the agent how it should sound below: <i>raspy, evil, ghostly, demonic, a drowned corpse gurgling…</i></div>
+                            <div>3. it plays the result; keep talking to it (<i>more ghostly, less buzzy, slower</i>), then tell it to <i>export it</i>, or <i>export it and put it in the game as …</i></div>
+                            <div>▶ <b>original</b> (or <b>o</b>) plays your recording as it was; every version stays here to go back to</div>
+                        </div>
+                    }
+                    @for (var i = 0; i < conversation.Count; i++)
+                    {
+                        var index = i;
+                        var turn = conversation[i];
+                        if (turn.IsUnanswered)
+                        {
+                            if (!IsInFlight(turn))
+                            {
+                                <div class="sfx-turn unanswered" @key="@("turn-" + index)">
+                                    <span class="sfx-version answer" title="The agent never answered this">!</span>
+                                    <div class="sfx-turn-text">
+                                        <div class="sfx-said">@turn.Said</div>
+                                        <div class="sfx-reply">@(turn.Reply.Length > 0 ? turn.Reply : "not answered: Agent Manager closed before the agent replied")</div>
+                                    </div>
+                                    <div class="sfx-rate">
+                                        <button class="mini" disabled="@isAsking" title="Send these words to the agent again" @onclick="() => ResendAsync(index)">send again</button>
+                                        <button class="mini" disabled="@isAsking" title="Forget this message" @onclick="() => DropUnanswered(index)">✕</button>
+                                    </div>
+                                </div>
+                            }
+
+                            continue;
+                        }
+
+                        <div class="sfx-turn @(index == version ? "current" : "")" @key="@("turn-" + index)">
+                            @if (turn.IsAnswerOnly)
+                            {
+                                <span class="sfx-version answer" title="The agent answered without changing the sound">?</span>
+                            }
+                            else
+                            {
+                                <button class="sfx-version" title="Hear this version again (the knobs go back to it)" @onclick="() => UseVersionAsync(index)">▶ v@(VersionNumber(index))</button>
+                            }
+                            <div class="sfx-turn-text">
+                                <div class="sfx-said">@turn.Said</div>
+                                <div class="sfx-reply">@turn.Reply</div>
+                                @foreach (var learned in turn.Learned)
+                                {
+                                    <div class="sfx-learned">learned: @learned</div>
+                                }
+                                @foreach (var done in turn.Done)
+                                {
+                                    <div class="sfx-done">→ @done</div>
+                                }
+                            </div>
+                            @if (!turn.IsAnswerOnly)
+                            {
+                                <div class="sfx-rate">
+                                    <button class="sfx-like @(turn.Rating > 0 ? "on" : "")" disabled="@isAsking" title="I like this: the agent learns what worked" @onclick="() => RateAsync(index, 1)">▲</button>
+                                    <button class="sfx-dislike @(turn.Rating < 0 ? "on" : "")" disabled="@isAsking" title="Not this: the agent learns from it and tries another way" @onclick="() => RateAsync(index, -1)">▼</button>
+                                </div>
+                            }
+                        </div>
+                    }
+                    @if (isAsking && asking.Length > 0 && IsSame(askCharacter, voiceCharacter))
+                    {
+                        <div class="sfx-turn asking">
+                            <span class="sfx-version busy">…</span>
+                            <div class="sfx-turn-text">
+                                <div class="sfx-said">@asking</div>
+                                <div class="sfx-reply dim">working on it · @Math.Round((DateTimeOffset.Now - askStarted).TotalSeconds) s</div>
+                            </div>
+                            <button class="mini" @onclick="CancelAsk">cancel</button>
+                        </div>
+                    }
+                </div>
+
+                <div class="sfx-ask" data-busy="@(isAsking ? "1" : "0")">
+                    <input class="sfx-describe" @ref="describeInput" placeholder="@(conversation.Count == 0 ? "how should it sound? e.g. raspy and evil" : "what should change? e.g. more ghostly, less buzzy, or export it")"
+                           value="@describe" @oninput="e => describe = e.Value?.ToString() ?? string.Empty" @onkeydown="OnDescribeKey" />
+                    <button class="sfx-go" disabled="@(isAsking || string.IsNullOrWhiteSpace(describe))" title="Send to the SFX agent (Enter)" @onclick="AskAsync">@(isAsking ? "…" : "send")</button>
+                </div>
+
+                <div class="sfx-export">
+                    <input class="sfx-name" placeholder="@DefaultName" title="The export's name: files are numbered after it, name_01.wav, name_02.wav, never over an earlier one" value="@name" @oninput="e => name = e.Value?.ToString() ?? string.Empty" @onchange="SaveName" />
+                    <label class="sfx-variations" title="How many versions of each clip to export, each at its own pitch (spread by the vary knob) with its own fry and breath: the game plays a different file each time, so one sound does not repeat">
+                        ×<input type="number" min="1" max="@SfxVariations.MAX_COUNT" value="@variations" @onchange="SetVariations" /> each
+                    </label>
+                    <span class="dim sfx-next">→ exports/@(RecordingsStore.SafeName(ExportName))_NN.wav</span>
+                    <span class="spacer"></span>
+                    <button class="mini" disabled="@(regions.Count == 0 || isExporting || isRecording)" title="Export the selected clip" @onclick="() => ExportAsync(false)">export clip</button>
+                    <button class="sfx-go" disabled="@(regions.Count == 0 || isExporting || isRecording)" title="Export every clip of the take with the same voice" @onclick="() => ExportAsync(true)">@ExportLabel</button>
+                </div>
+
+                @if (lastExports.Count > 0)
+                {
+                    <div class="sfx-exported">
+                        <span class="dim">exported</span>
+                        @foreach (var made in lastExports)
+                        {
+                            var path = made.Path;
+                            <button class="sfx-file" title="Show it in Explorer" @onclick="() => AgentManager.Core.Windows.Launcher.RevealFile(path)">@made.FileName</button>
+                        }
+                    </div>
+                }
+
+                <button class="sfx-knobs-toggle" title="The knobs the agent moves, for fine control by hand" @onclick="() => showKnobs = !showKnobs">@(showKnobs ? "▾" : "▸") knobs</button>
+                @if (showKnobs)
+                {
+                    <div class="sfx-knobs">
+                        @foreach (var group in SfxKnobs.Groups)
+                        {
+                            <div class="sfx-knob-group">
+                                <div class="sfx-section-title">@group.ToUpperInvariant()</div>
+                                @foreach (var knob in SfxKnobs.All.Where(k => k.Group == group))
+                                {
+                                    var value = Value(knob);
+                                    if (knob.IsSwitch)
+                                    {
+                                        <button class="sfx-switch @(value >= 0.5 ? "on" : "")" title="@knob.Tip" @onclick="() => ToggleSwitchAsync(knob)"><span class="sfx-switch-box">@(value >= 0.5 ? "■" : "□")</span> @knob.Label</button>
+                                    }
+                                    else
+                                    {
+                                        <label class="sfx-knob" title="@(knob.Tip) Double-click puts it back to neutral.">
+                                            <span class="sfx-knob-name">@knob.Label</span>
+                                            <input type="range" class="sfx-range" min="@Invariant(knob.Min)" max="@Invariant(knob.Max)" step="@Invariant(knob.Step)" value="@Invariant(value)"
+                                                   @oninput="e => SetKnobAsync(knob, e, false)" @onchange="e => SetKnobAsync(knob, e, true)" @ondblclick="() => ResetKnobAsync(knob)" />
+                                            <span class="sfx-knob-value">@knob.Show(value)</span>
+                                        </label>
+                                    }
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+    </section>
+</div>
+
+@code {
+    private const string FALLBACK_NAME = "voice";
+
+    private const int NAME_WORDS = 3;
+
+    private const string UNFILED_KEY = "unfiled";
+
+    private static readonly TimeSpan ASK_TICK = TimeSpan.FromMilliseconds(500);
+
+    private readonly List<ExportResult> lastExports = [];
+
+    private readonly EditHistory<EditState> history = new();
+
+    private DotNetObjectReference<SfxPanel>? self;
+
+    private SfxDevice[] devices = [];
+
+    private string deviceId = "";
+
+    private string deviceLabel = "";
+
+    private bool isMicReady;
+
+    private bool isRecording;
+
+    private string playing = "";
+
+    private bool isLooping;
+
+    private bool isSpectrum;
+
+    private bool showKnobs;
+
+    private string? error;
+
+    private IReadOnlyList<TakeInfo> takes = [];
+
+    private IReadOnlyList<TakeInfo> trash = [];
+
+    private IReadOnlyList<SfxCharacter> characters = [];
+
+    // Where the next take goes: the character and folder the user last opened in the list, or the loaded take's.
+    private string recordCharacter = "";
+
+    private string recordFolder = "";
+
+    private Edit? editing;
+
+    private ElementReference editBox;
+
+    private bool isEditFocusPending;
+
+    private string? armedRemove;
+
+    private string? dragging;
+
+    private string? dropTarget;
+
+    private bool showTrash;
+
+    private string? armedDelete;
+
+    private string? takeId;
+
+    private TakeSession? session;
+
+    private float[] takeSamples = [];
+
+    private double takeFloorDb = -200;
+
+    private List<SoundRegion> regions = [];
+
+    private int selected;
+
+    private Dictionary<string, double> recipe = [];
+
+    private Dictionary<string, double> committedRecipe = [];
+
+    private List<SfxAgentTurn> conversation = [];
+
+    // Whose voice conversation, recipe and version are: the open character's, switched only by SyncVoice.
+    private string voiceCharacter = "";
+
+    private string askCharacter = "";
+
+    private int version = -1;
+
+    private int chatLines = -1;
+
+    private string describe = "";
+
+    private List<string> lessons = [];
+
+    private bool showLessons;
+
+    private string teach = "";
+
+    private string asking = "";
+
+    private bool isAsking;
+
+    private DateTimeOffset askStarted;
+
+    private Timer? askTick;
+
+    private ElementReference describeInput;
+
+    private string name = "";
+
+    private int variations = 1;
+
+    private SfxRenderStats? stats;
+
+    private bool isExporting;
+
+    private bool isClosed;
+
+    private bool isBackdropPressed;
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnNotify { get; set; }
+
+    private string DefaultName
+    {
+        get
+        {
+            var first = conversation.FirstOrDefault()?.Said ?? "";
+            var words = first.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(NAME_WORDS);
+            var named = RecordingsStore.SafeName(string.Join('_', words));
+            return conversation.Count == 0 || named == "sfx" ? FALLBACK_NAME : named;
+        }
+    }
+
+    private string ExportName => string.IsNullOrWhiteSpace(name) ? DefaultName : name;
+
+    private string TakeTitle => session is null || takeId is null || isRecording ? (isRecording ? "recording…" : "no take yet: press r") : $"{Seconds(session.Seconds)} · {regions.Count} {(regions.Count == 1 ? "clip" : "clips")}{(regions.Count == 0 ? " found: drag across the take for one" : "")}";
+
+    private TakeInfo? LoadedTake => takes.FirstOrDefault(take => take.Id == takeId);
+
+    private string RenderLine => stats is null ? "" : stats.IsBroken ? "⚠ the effects produced a broken sample: change a knob" : $"{Seconds(stats.Seconds)} · peak {stats.PeakDb.ToString("F1", CultureInfo.InvariantCulture)} dBFS · rendered in {stats.Ms.ToString("F0", CultureInfo.InvariantCulture)} ms";
+
+    private string VersionLine
+    {
+        get
+        {
+            if (conversation.Count == 0)
+            {
+                return "";
+            }
+
+            if (version < 0)
+            {
+                return "playing your own knobs";
+            }
+
+            var isTweaked = !SameValues(recipe, conversation[version].Recipe);
+            return $"playing v{VersionNumber(version)}{(isTweaked ? " with your knob changes" : "")}";
+        }
+    }
+
+    private string ExportLabel
+    {
+        get
+        {
+            if (isExporting)
+            {
+                return "exporting…";
+            }
+
+            var files = regions.Count * variations;
+            return regions.Count > 1 ? $"export all {regions.Count}{(variations > 1 ? $" ({files} files)" : "")}" : variations > 1 ? $"export {files} files" : "export";
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        Asking.Finished += OnAskFinished;
+        if (Asking.Current is { } run)
+        {
+            Follow(run);
+        }
+        Link.StopAndSave = () => InvokeAsync(async () =>
+        {
+            if (isRecording)
+            {
+                await JS.InvokeVoidAsync("sfx.stopRecord");
+            }
+        });
+        var settings = Hub.Settings;
+        lessons = Store.LoadLessons();
+        ReadVoice(recordCharacter);
+
+        name = settings.SfxName;
+        variations = Math.Clamp(settings.SfxVariations, 1, SfxVariations.MAX_COUNT);
+        Reload();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (isEditFocusPending && editing is not null)
+        {
+            isEditFocusPending = false;
+            await JS.InvokeVoidAsync("sfx.focusBox", editBox);
+        }
+
+        var lines = conversation.Count + (isAsking ? 1 : 0);
+        if (lines != chatLines)
+        {
+            chatLines = lines;
+            await JS.InvokeVoidAsync("sfx.scrollChat");
+        }
+
+        if (!firstRender)
+        {
+            return;
+        }
+
+        self = DotNetObjectReference.Create(this);
+        await JS.InvokeVoidAsync("sfx.setRecipe", recipe);
+        if (isClosed)
+        {
+            return;
+        }
+
+        Apply(await JS.InvokeAsync<SfxOpened>("sfx.open", self, Hub.Settings.SfxDevice));
+        if (takes.Count > 0)
+        {
+            await LoadAsync(takes[0].Id);
+        }
+
+        if (!isAsking)
+        {
+            await RunPendingExportAsync();
+        }
+
+        AgentManager.Core.Diagnostics.AppLog.Info("sfx", $"recorder opened: {(error is null ? deviceLabel : error)}");
+        StateHasChanged();
+    }
+
+    [JSInvokable]
+    public void OnRecording(bool isOn)
+    {
+        isRecording = isOn;
+        Link.IsRecording = isOn;
+        if (isOn)
+        {
+            error = null;
+            playing = "";
+        }
+
+        Redraw();
+    }
+
+    [JSInvokable]
+    public SfxTakeState OnTakeRecorded(byte[] pcm, int rate)
+    {
+        var samples = MemoryMarshal.Cast<byte, float>(pcm).ToArray();
+        regions = SoundRegions.Find(samples, rate).ToList();
+        selected = 0;
+        history.Clear();
+        TakeAudio(samples, rate);
+        session = new TakeSession { Device = deviceLabel, At = DateTimeOffset.Now, Regions = regions, Selected = 0, Recipe = new(recipe), Name = name, Character = recordCharacter, Folder = recordFolder };
+        try
+        {
+            takeId = Store.SaveTake(samples, rate, session).Id;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            takeId = null;
+            error = "The take could not be saved: " + exception.Message;
+            AgentManager.Core.Diagnostics.AppLog.Error("sfx", "saving a take failed", exception);
+        }
+
+        stats = null;
+        Reload();
+        Redraw();
+        return new SfxTakeState(regions.ToArray(), selected);
+    }
+
+    [JSInvokable]
+    public void OnRegionsEdited(SoundRegion[] edited, int chosen)
+    {
+        Remember();
+        regions = edited.ToList();
+        selected = Math.Clamp(chosen, 0, Math.Max(0, regions.Count - 1));
+        SaveSession();
+        Redraw();
+    }
+
+    [JSInvokable]
+    public Task OnSelectClip(int index)
+    {
+        return InvokeAsync(() => SelectClipAsync(index));
+    }
+
+    [JSInvokable]
+    public void OnRendered(SfxRenderStats rendered)
+    {
+        stats = rendered;
+        Redraw();
+    }
+
+    [JSInvokable]
+    public void OnPlaying(string which)
+    {
+        playing = which;
+        Redraw();
+    }
+
+    [JSInvokable]
+    public void OnLoop(bool isOn)
+    {
+        isLooping = isOn;
+        Redraw();
+    }
+
+    [JSInvokable]
+    public void OnError(string message)
+    {
+        error = message;
+        AgentManager.Core.Diagnostics.AppLog.Warn("sfx", message);
+        Redraw();
+    }
+
+    [JSInvokable]
+    public Task OnDeleteClip()
+    {
+        return InvokeAsync(DeleteClipAsync);
+    }
+
+    [JSInvokable]
+    public Task OnUndo()
+    {
+        return InvokeAsync(UndoAsync);
+    }
+
+    [JSInvokable]
+    public Task OnRedo()
+    {
+        return InvokeAsync(RedoAsync);
+    }
+
+    private void Redraw()
+    {
+        if (!isClosed)
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void Apply(SfxOpened opened)
+    {
+        devices = opened.Devices is { Length: > 0 } listed ? listed : devices;
+        deviceId = opened.Id ?? "";
+        error = opened.Error;
+        isMicReady = error is null;
+        deviceLabel = devices.FirstOrDefault(d => d.Id == deviceId)?.Label ?? opened.Label ?? "";
+        if (isMicReady && deviceLabel.Length > 0 && deviceLabel != Hub.Settings.SfxDevice)
+        {
+            var label = deviceLabel;
+            Hub.ChangeSettings(s => s.SfxDevice = label);
+        }
+    }
+
+    private async Task ChangeDeviceAsync(ChangeEventArgs args)
+    {
+        Apply(await JS.InvokeAsync<SfxOpened>("sfx.useDevice", args.Value?.ToString() ?? ""));
+        AgentManager.Core.Diagnostics.AppLog.Info("sfx", $"microphone: {(error is null ? deviceLabel : error)}");
+    }
+
+    private void Reload()
+    {
+        var library = Store.ListLibrary();
+        takes = library.Takes;
+        trash = library.Trash;
+        characters = library.Characters;
+    }
+
+    private void TakeAudio(float[] samples, int rate)
+    {
+        takeSamples = samples;
+        takeFloorDb = SoundRegions.NoiseFloorDb(samples, rate);
+    }
+
+    private async Task LoadAsync(string id)
+    {
+        if (isRecording || id == takeId)
+        {
+            return;
+        }
+
+        (WavAudio Audio, TakeSession Session)? loaded;
+        try
+        {
+            loaded = Store.LoadTake(id);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            error = $"{id} could not be read: {exception.Message}";
+            return;
+        }
+
+        if (loaded is not { } take)
+        {
+            Reload();
+            return;
+        }
+
+        takeId = id;
+        session = take.Session;
+        var filed = takes.FirstOrDefault(listed => listed.Id == id);
+        recordCharacter = filed?.Character ?? "";
+        recordFolder = filed?.Folder ?? "";
+        SyncVoice();
+        regions = session.Regions;
+        selected = Math.Clamp(session.Selected, 0, Math.Max(0, regions.Count - 1));
+        stats = null;
+        armedDelete = null;
+        history.Clear();
+        TakeAudio(take.Audio.Samples, take.Audio.Rate);
+        var bytes = MemoryMarshal.AsBytes(take.Audio.Samples.AsSpan()).ToArray();
+        await JS.InvokeVoidAsync("sfx.loadTake", bytes, take.Audio.Rate, regions, selected);
+    }
+
+    private async Task TrashAsync(string id)
+    {
+        if (armedDelete != id)
+        {
+            armedDelete = id;
+            return;
+        }
+
+        armedDelete = null;
+        Store.TrashTake(id);
+        Reload();
+        if (id == takeId)
+        {
+            await UnloadTakeAsync();
+        }
+    }
+
+    private async Task UnloadTakeAsync()
+    {
+        takeId = null;
+        session = null;
+        regions = [];
+        takeSamples = [];
+        stats = null;
+        history.Clear();
+        await JS.InvokeVoidAsync("sfx.clearTake");
+    }
+
+    /// <summary>
+    /// A click on a character or folder opens it with its own takes: its newest take is loaded, or none when it has none, so a take
+    /// of another character never stays on screen to be played with this one's voice. Moving a take is the take's own box or a drag.
+    /// </summary>
+    private async Task OpenPlaceAsync(string character, string folder)
+    {
+        if (isRecording)
+        {
+            return;
+        }
+
+        Open(character, folder);
+        var isHere = LoadedTake is { } loaded && IsSame(loaded.Character, character) && (folder.Length == 0 || IsSame(loaded.Folder, folder));
+        if (isHere)
+        {
+            return;
+        }
+
+        var newest = takes.FirstOrDefault(take => IsSame(take.Character, character) && (folder.Length == 0 || IsSame(take.Folder, folder)));
+        if (newest is not null)
+        {
+            await LoadAsync(newest.Id);
+            Open(character, folder);
+        }
+        else if (takeId is not null)
+        {
+            await UnloadTakeAsync();
+        }
+    }
+
+    private void Restore(string id)
+    {
+        Store.RestoreTake(id);
+        Reload();
+    }
+
+    private RenderFragment TakeRow(TakeInfo info)
+    {
+        var id = info.Id;
+        var about = $"{TakeLabel(info)}\n{info.At.ToLocalTime().ToString("MMM d HH:mm", CultureInfo.InvariantCulture)} · {Seconds(info.Seconds)} · {info.Clips} {(info.Clips == 1 ? "clip" : "clips")} · {id}.wav\nClick to load it, drag it onto a character or folder to file it";
+        return @<div class="sfx-take-row @(id == takeId ? "current" : "")" draggable="true" title="@about" @onclick="() => LoadAsync(id)" @ondragstart="() => dragging = id" @ondragend="EndDrag">
+            <span class="sfx-take-when">@TakeLabel(info)</span>
+            <span class="sfx-take-meta">@Seconds(info.Seconds)</span>
+            <button class="sfx-take-delete @(armedDelete == id ? "armed" : "")" title="Move the take to the trash" @onclick="() => TrashAsync(id)" @onclick:stopPropagation="true">@(armedDelete == id ? "delete?" : "✕")</button>
+        </div>;
+    }
+
+    private static string TakeLabel(TakeInfo info)
+    {
+        return info.Title.Length > 0 ? info.Title : info.At.ToLocalTime().ToString("MMM d · HH:mm:ss", CultureInfo.InvariantCulture);
+    }
+
+    private static bool IsSame(string a, string b)
+    {
+        return string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private List<TakeInfo> TakesIn(string character, string folder)
+    {
+        return takes.Where(take => IsSame(take.Character, character) && IsSame(take.Folder, folder)).ToList();
+    }
+
+    private static string PlaceKey(string character, string folder)
+    {
+        return (character + "/" + folder).ToLowerInvariant();
+    }
+
+    private static string PlaceName(string character, string folder)
+    {
+        return character.Length == 0 ? "unfiled" : folder.Length == 0 ? character : character + " / " + folder;
+    }
+
+    private bool IsOpen(string character, string folder)
+    {
+        return IsSame(recordCharacter, character) && IsSame(recordFolder, folder);
+    }
+
+    private void Open(string character, string folder)
+    {
+        recordCharacter = character;
+        recordFolder = folder;
+        armedRemove = null;
+        SyncVoice();
+    }
+
+    private void Fold(string character, string folder, bool isCollapsed)
+    {
+        Store.SetCollapsed(character, folder, isCollapsed);
+        Reload();
+    }
+
+    private void RenameTake(ChangeEventArgs args)
+    {
+        if (takeId is not null)
+        {
+            Store.RenameTake(takeId, args.Value?.ToString());
+            Reload();
+        }
+    }
+
+    private string PlaceValue(TakeInfo take)
+    {
+        var c = characters.ToList().FindIndex(character => IsSame(character.Name, take.Character));
+        var f = c < 0 ? -1 : characters[c].Folders.FindIndex(folder => IsSame(folder.Name, take.Folder));
+        return c < 0 ? "" : f < 0 ? $"{c}" : $"{c}/{f}";
+    }
+
+    private void PlaceCurrent(ChangeEventArgs args)
+    {
+        var parts = (args.Value?.ToString() ?? "").Split('/');
+        var character = int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var c) && c >= 0 && c < characters.Count ? characters[c] : null;
+        var folder = character is not null && parts.Length > 1 && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var f) && f >= 0 && f < character.Folders.Count ? character.Folders[f].Name : "";
+        Place(takeId, character?.Name ?? "", folder);
+    }
+
+    /// <summary>Files a take; the loaded take takes the recorder with it, so the next take goes where it went.</summary>
+    private void Place(string? id, string character, string folder)
+    {
+        if (id is null)
+        {
+            return;
+        }
+
+        if (id == takeId)
+        {
+            Open(character, folder);
+        }
+
+        Store.MoveTake(id, character, folder);
+        Reload();
+    }
+
+    private void Drop(string character, string folder)
+    {
+        var id = dragging;
+        EndDrag();
+        Place(id, character, folder);
+    }
+
+    private void EndDrag()
+    {
+        dragging = null;
+        dropTarget = null;
+    }
+
+    private bool IsEditing(EditKind kind, string character, string folder)
+    {
+        return editing is { } edit && edit.Kind == kind && IsSame(edit.Character, character) && IsSame(edit.Folder, folder);
+    }
+
+    private void StartNewCharacter()
+    {
+        StartEdit(new Edit(EditKind.NewCharacter, "", ""));
+    }
+
+    private void StartNewFolder(string character)
+    {
+        StartEdit(new Edit(EditKind.NewFolder, character, ""));
+    }
+
+    private void StartRename(string character, string folder)
+    {
+        StartEdit(new Edit(folder.Length == 0 ? EditKind.Character : EditKind.Folder, character, folder));
+    }
+
+    private void StartEdit(Edit edit)
+    {
+        editing = edit;
+        armedRemove = null;
+        isEditFocusPending = true;
+    }
+
+    // Enter blurs the box (sfx.js), so its change arrives first and the blur only closes it; Esc puts the text back
+    // before anything else sees the key, and closes the box here too, since a window without focus gets no blur.
+    private void StopEdit()
+    {
+        editing = null;
+    }
+
+    private void OnNameBoxKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            StopEdit();
+        }
+    }
+
+    private void CommitEdit(ChangeEventArgs args)
+    {
+        if (editing is not { } edit)
+        {
+            return;
+        }
+
+        editing = null;
+        var text = args.Value?.ToString();
+        switch (edit.Kind)
+        {
+            case EditKind.NewCharacter:
+                if (Store.CreateCharacter(text) is { Length: > 0 } made)
+                {
+                    _ = OpenPlaceAsync(made, "");
+                }
+
+                break;
+            case EditKind.NewFolder:
+                if (Store.CreateFolder(edit.Character, text) is { Length: > 0 } folder)
+                {
+                    _ = OpenPlaceAsync(edit.Character, folder);
+                }
+
+                break;
+            case EditKind.Character:
+                var character = Store.RenameCharacter(edit.Character, text);
+                if (IsSame(recordCharacter, edit.Character))
+                {
+                    recordCharacter = character;
+                }
+
+                // The store moved the voice with the name, or archived it into one that had its own.
+                if (IsSame(voiceCharacter, edit.Character))
+                {
+                    ReadVoice(character);
+                    _ = JS.InvokeVoidAsync("sfx.setRecipe", recipe).AsTask();
+                }
+
+                break;
+            case EditKind.Folder:
+                var renamed = Store.RenameFolder(edit.Character, edit.Folder, text);
+                if (IsOpen(edit.Character, edit.Folder))
+                {
+                    recordFolder = renamed;
+                }
+
+                break;
+        }
+
+        Reload();
+    }
+
+    private void Remove(string character, string folder)
+    {
+        var key = PlaceKey(character, folder);
+        if (armedRemove != key)
+        {
+            armedRemove = key;
+            return;
+        }
+
+        armedRemove = null;
+        editing = null;
+        if (folder.Length == 0)
+        {
+            Store.RemoveCharacter(character);
+            if (IsSame(recordCharacter, character))
+            {
+                _ = OpenPlaceAsync("", "");
+            }
+        }
+        else
+        {
+            Store.RemoveFolder(character, folder);
+            if (IsOpen(character, folder))
+            {
+                recordFolder = "";
+            }
+        }
+
+        Reload();
+    }
+
+    private async Task ToggleRecordAsync()
+    {
+        await JS.InvokeVoidAsync("sfx.toggleRecord");
+    }
+
+    private async Task PlayAsync(string which)
+    {
+        await JS.InvokeVoidAsync("sfx.play", which);
+    }
+
+    private async Task ToggleLoopAsync()
+    {
+        await JS.InvokeVoidAsync("sfx.setLoop", !isLooping);
+    }
+
+    private async Task ToggleSpectrumAsync()
+    {
+        isSpectrum = !isSpectrum;
+        await JS.InvokeVoidAsync("sfx.setOutView", isSpectrum ? "spectrum" : "wave");
+    }
+
+    private async Task SelectClipAsync(int index)
+    {
+        if (index < 0 || index >= regions.Count)
+        {
+            return;
+        }
+
+        selected = index;
+        await JS.InvokeVoidAsync("sfx.select", index);
+        SaveSession();
+    }
+
+    private async Task DeleteClipAsync()
+    {
+        if (regions.Count == 0)
+        {
+            return;
+        }
+
+        Remember();
+        regions = regions.Where((_, i) => i != Math.Clamp(selected, 0, regions.Count - 1)).ToList();
+        selected = Math.Clamp(selected, 0, Math.Max(0, regions.Count - 1));
+        stats = null;
+        await JS.InvokeVoidAsync("sfx.setRegions", regions, selected);
+        SaveSession();
+    }
+
+    private async Task AutoSplitAsync()
+    {
+        if (takeId is null || session is null || takeSamples.Length == 0)
+        {
+            return;
+        }
+
+        Remember();
+        regions = SoundRegions.Find(takeSamples, session.Rate).ToList();
+        selected = 0;
+        await JS.InvokeVoidAsync("sfx.setRegions", regions, selected);
+        SaveSession();
+    }
+
+    private async Task WholeTakeAsync()
+    {
+        if (session is null)
+        {
+            return;
+        }
+
+        Remember();
+        regions = [new SoundRegion(0, session.Seconds)];
+        selected = 0;
+        await JS.InvokeVoidAsync("sfx.setRegions", regions, selected);
+        SaveSession();
+    }
+
+    private async Task OnDescribeKey(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter" && !args.ShiftKey)
+        {
+            await AskAsync();
+        }
+    }
+
+    private async Task AskAsync()
+    {
+        var said = describe.Trim();
+        if (said.Length > 0)
+        {
+            await SendAsync(said, isTyped: true);
+        }
+    }
+
+    /// <summary>
+    /// The user's words (or a verdict, "▲ I like v3") go to the SFX agent with the selected clip's measurements, the knobs
+    /// as they are and what it has learned; its knobs become the next version and play at once, and what it learned is saved.
+    /// Only words the user typed (<paramref name="isTyped"/>) may export: a verdict, the export button's own "I kept vN" among
+    /// them, never does, whatever the answer says.
+    /// </summary>
+    private async Task SendAsync(string said, bool isTyped = false)
+    {
+        if (isAsking)
+        {
+            return;
+        }
+
+        if (takeId is null || session is null || regions.Count == 0 || takeSamples.Length == 0)
+        {
+            error = "Record something first: press r, make the sound, press r again.";
+            return;
+        }
+
+        error = null;
+        var run = Asking.Start(said, isTyped, voiceCharacter, new(recipe), conversation, lessons, MeasureSelected(), takeId);
+        if (run is null)
+        {
+            return;
+        }
+
+        describe = "";
+        Follow(run);
+        conversation = Store.LoadConversation(voiceCharacter);
+        StateHasChanged();
+        await describeInput.FocusAsync();
+    }
+
+    private void Follow(SfxAskRun run)
+    {
+        isAsking = true;
+        asking = run.Said;
+        askCharacter = run.Character;
+        askStarted = run.At;
+        askTick?.Dispose();
+        askTick = new Timer(_ => Redraw(), null, ASK_TICK, ASK_TICK);
+    }
+
+    private bool IsInFlight(SfxAgentTurn turn)
+    {
+        return isAsking && turn.At == askStarted && turn.Said == asking;
+    }
+
+    private void OnAskFinished(SfxAskResult result)
+    {
+        _ = InvokeAsync(async () =>
+        {
+            if (!isClosed)
+            {
+                await ApplyAnswerAsync(result);
+            }
+        });
+    }
+
+    /// <summary>The answer is already saved (<see cref="SfxAsking"/>): this shows it, plays a new version and runs an export it asked for.</summary>
+    private async Task ApplyAnswerAsync(SfxAskResult result)
+    {
+        // Still asking until an export the answer asked for is written, so nothing else is sent or rated meanwhile.
+        asking = "";
+        askTick?.Dispose();
+        askTick = null;
+        conversation = Store.LoadConversation(voiceCharacter);
+        lessons = Store.LoadLessons();
+        var isThisVoice = IsSame(result.Run.Character, voiceCharacter);
+        if (result.IsCancelled)
+        {
+            describe = result.Run.Said;
+        }
+        else if (result.Problem is not null)
+        {
+            error = result.Problem;
+        }
+        else if (isThisVoice && result.Turn is { IsAnswerOnly: false } answer)
+        {
+            history.Record(new EditState(regions.ToArray(), selected, new(recipe), version));
+            recipe = new(answer.Recipe);
+            committedRecipe = new(recipe);
+            version = conversation.FindLastIndex(turn => turn.At == answer.At && turn.Said == answer.Said);
+            SaveSession();
+            await JS.InvokeVoidAsync("sfx.setRecipe", recipe);
+            await JS.InvokeVoidAsync("sfx.audition");
+        }
+
+        await RunPendingExportAsync();
+        isAsking = false;
+        StateHasChanged();
+        await describeInput.FocusAsync();
+    }
+
+    /// <summary>
+    /// An export the agent was told to make, run once a recorder can render it: at once when the recorder is open, else on the next
+    /// open, whichever character's voice it was asked in. It is rendered from that version's knobs, from the take it was asked on,
+    /// with that voice open.
+    /// </summary>
+    private async Task RunPendingExportAsync()
+    {
+        var owner = conversation.Any(turn => turn.PendingExport is not null) ? voiceCharacter : Store.VoiceCharacters().FirstOrDefault(character => Store.LoadConversation(character).Any(turn => turn.PendingExport is not null));
+        if (owner is null)
+        {
+            return;
+        }
+
+        var turns = Store.LoadConversation(owner);
+        var pending = turns.Last(turn => turn.PendingExport is not null);
+        if (pending.PendingTake.Length > 0 && pending.PendingTake != takeId)
+        {
+            if (takes.All(take => take.Id != pending.PendingTake))
+            {
+                pending.PendingExport = null;
+                pending.Done.Add("not exported: its take is gone");
+                Store.SaveConversation(owner, turns);
+                conversation = Store.LoadConversation(voiceCharacter);
+                return;
+            }
+
+            await LoadAsync(pending.PendingTake);
+        }
+
+        SyncVoice(owner);
+        var index = conversation.FindLastIndex(turn => turn.PendingExport is not null && turn.At == pending.At && turn.Said == pending.Said);
+        if (index < 0)
+        {
+            return;
+        }
+
+        var turn = conversation[index];
+        var request = turn.PendingExport!;
+        turn.PendingExport = null;
+        if (!SameValues(recipe, turn.Recipe))
+        {
+            recipe = new(turn.Recipe);
+            committedRecipe = new(recipe);
+            version = conversation.FindLastIndex(candidate => !candidate.IsAnswerOnly && SameValues(candidate.Recipe, recipe));
+            SaveRecipe();
+            await JS.InvokeVoidAsync("sfx.setRecipe", recipe);
+        }
+
+        await ExportForAgentAsync(request, turn.Said, turn);
+    }
+
+    private async Task ResendAsync(int index)
+    {
+        if (isAsking || index < 0 || index >= conversation.Count || !conversation[index].IsUnanswered)
+        {
+            return;
+        }
+
+        var turn = conversation[index];
+        conversation.RemoveAt(index);
+        Store.SaveConversation(voiceCharacter, conversation);
+        await SendAsync(turn.Said, turn.IsTyped);
+    }
+
+    private void DropUnanswered(int index)
+    {
+        if (isAsking || index < 0 || index >= conversation.Count || !conversation[index].IsUnanswered)
+        {
+            return;
+        }
+
+        conversation.RemoveAt(index);
+        Store.SaveConversation(voiceCharacter, conversation);
+    }
+
+    /// <summary>▲ tells the agent what worked and changes nothing; ▼ tells it what failed and asks for another approach, from that version.</summary>
+    private async Task RateAsync(int index, int rating)
+    {
+        if (isAsking || index < 0 || index >= conversation.Count || conversation[index].IsAnswerOnly)
+        {
+            return;
+        }
+
+        var number = VersionNumber(index);
+        conversation[index].Rating = conversation[index].Rating == rating ? 0 : rating;
+        Store.SaveConversation(voiceCharacter, conversation);
+        if (conversation[index].Rating == 0)
+        {
+            return;
+        }
+
+        if (rating > 0)
+        {
+            await SendAsync($"▲ I like v{number}");
+            return;
+        }
+
+        if (index != version)
+        {
+            await UseVersionAsync(index);
+        }
+
+        await SendAsync($"▼ not v{number}, try a different approach");
+    }
+
+    private void OnTeachKey(KeyboardEventArgs args)
+    {
+        var direction = teach.Trim();
+        if (args.Key != "Enter" || direction.Length == 0)
+        {
+            return;
+        }
+
+        lessons = [SfxAgent.USER_LESSON + direction, .. lessons];
+        teach = "";
+        Store.SaveLessons(lessons, DateTimeOffset.Now);
+    }
+
+    private void ForgetLesson(int index)
+    {
+        if (index >= 0 && index < lessons.Count)
+        {
+            lessons = lessons.Where((_, i) => i != index).ToList();
+            Store.SaveLessons(lessons, DateTimeOffset.Now);
+        }
+    }
+
+    private void CancelAsk()
+    {
+        Asking.Cancel();
+    }
+
+    private SfxClipFacts? MeasureSelected()
+    {
+        if (session is null || regions.Count == 0 || takeSamples.Length == 0)
+        {
+            return null;
+        }
+
+        var region = regions[Math.Clamp(selected, 0, regions.Count - 1)];
+        var from = Math.Clamp((int)(region.Start * session.Rate), 0, takeSamples.Length);
+        var to = Math.Clamp((int)Math.Ceiling(region.End * session.Rate), from, takeSamples.Length);
+        return SfxClipFacts.Measure(takeSamples.AsSpan(from, to - from), session.Rate, takeFloorDb);
+    }
+
+    private int VersionNumber(int index)
+    {
+        return conversation.Take(index + 1).Count(turn => !turn.IsAnswerOnly);
+    }
+
+    private async Task UseVersionAsync(int index)
+    {
+        if (index < 0 || index >= conversation.Count || conversation[index].IsAnswerOnly)
+        {
+            return;
+        }
+
+        Remember();
+        recipe = SfxKnobs.Complete(conversation[index].Recipe);
+        committedRecipe = new(recipe);
+        version = index;
+        SaveRecipe();
+        SaveSession();
+        await JS.InvokeVoidAsync("sfx.setRecipe", recipe);
+        await JS.InvokeVoidAsync("sfx.audition");
+    }
+
+    private async Task NewVoiceAsync()
+    {
+        Remember();
+        Store.ArchiveConversation(voiceCharacter, DateTimeOffset.Now);
+        conversation = [];
+        version = -1;
+        recipe = SfxKnobs.Neutral();
+        committedRecipe = new(recipe);
+        SaveRecipe();
+        SaveSession();
+        await JS.InvokeVoidAsync("sfx.setRecipe", recipe);
+        await describeInput.FocusAsync();
+    }
+
+    private void Remember()
+    {
+        history.Record(new EditState(regions.ToArray(), selected, new(committedRecipe), version));
+    }
+
+    private async Task UndoAsync()
+    {
+        if (history.TryUndo(Current(), out var previous))
+        {
+            await RestoreStateAsync(previous);
+        }
+    }
+
+    private async Task RedoAsync()
+    {
+        if (history.TryRedo(Current(), out var next))
+        {
+            await RestoreStateAsync(next);
+        }
+    }
+
+    private EditState Current()
+    {
+        return new EditState(regions.ToArray(), selected, new(recipe), version);
+    }
+
+    private async Task RestoreStateAsync(EditState state)
+    {
+        regions = state.Regions.ToList();
+        selected = Math.Clamp(state.Selected, 0, Math.Max(0, regions.Count - 1));
+        recipe = new(state.Recipe);
+        committedRecipe = new(state.Recipe);
+        version = Math.Min(state.Version, conversation.Count - 1);
+        await JS.InvokeVoidAsync("sfx.setRegions", regions, selected);
+        await JS.InvokeVoidAsync("sfx.setRecipe", recipe);
+        SaveRecipe();
+        SaveSession();
+    }
+
+    private void SaveSession()
+    {
+        if (takeId is null || session is null)
+        {
+            return;
+        }
+
+        session.Regions = regions;
+        session.Selected = selected;
+        session.Recipe = new(recipe);
+        session.Name = name;
+        Store.SaveSession(takeId, session);
+        Reload();
+    }
+
+    private double Value(SfxKnob knob)
+    {
+        return recipe.TryGetValue(knob.Id, out var value) ? value : knob.Neutral;
+    }
+
+    private async Task SetKnobAsync(SfxKnob knob, ChangeEventArgs args, bool isDone)
+    {
+        if (!double.TryParse(args.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+        {
+            return;
+        }
+
+        recipe[knob.Id] = knob.Clamp(value);
+        await RecipeChangedAsync(isDone);
+    }
+
+    private async Task ResetKnobAsync(SfxKnob knob)
+    {
+        recipe[knob.Id] = knob.Neutral;
+        await RecipeChangedAsync(true);
+    }
+
+    private async Task ToggleSwitchAsync(SfxKnob knob)
+    {
+        recipe[knob.Id] = Value(knob) >= 0.5 ? 0 : 1;
+        await RecipeChangedAsync(true);
+    }
+
+    private async Task RecipeChangedAsync(bool isDone)
+    {
+        await JS.InvokeVoidAsync("sfx.setRecipe", recipe);
+        if (isDone && !SameValues(recipe, committedRecipe))
+        {
+            Remember();
+            committedRecipe = new(recipe);
+            SaveRecipe();
+            SaveSession();
+        }
+    }
+
+    private void SaveRecipe()
+    {
+        Store.SaveKnobs(voiceCharacter, recipe);
+    }
+
+    /// <summary>
+    /// The open character's voice comes up when the open character changes (a click in the list, a loaded take, a new character),
+    /// so words typed for a new character never land in the last one's voice. Undo is cleared: it holds the other voice's knobs.
+    /// </summary>
+    private void SyncVoice(string? character = null)
+    {
+        var wanted = character ?? recordCharacter;
+        if (IsSame(wanted, voiceCharacter))
+        {
+            return;
+        }
+
+        ReadVoice(wanted);
+        history.Clear();
+        _ = JS.InvokeVoidAsync("sfx.setRecipe", recipe).AsTask();
+        AgentManager.Core.Diagnostics.AppLog.Info("sfx", $"voice: {(wanted.Length == 0 ? "unfiled" : wanted)}");
+    }
+
+    private void ReadVoice(string character)
+    {
+        voiceCharacter = character;
+        conversation = Store.LoadConversation(character);
+        recipe = Store.CurrentKnobs(character);
+        committedRecipe = new(recipe);
+        version = conversation.FindLastIndex(turn => !turn.IsAnswerOnly && SameValues(recipe, turn.Recipe));
+        if (version < 0)
+        {
+            version = conversation.FindLastIndex(turn => !turn.IsAnswerOnly);
+        }
+    }
+
+    private static bool SameValues(IReadOnlyDictionary<string, double> values, IReadOnlyDictionary<string, double> expected)
+    {
+        return SfxKnobs.SameValues(values, expected);
+    }
+
+    private void SaveName()
+    {
+        var saved = name.Trim();
+        Hub.ChangeSettings(s => s.SfxName = saved);
+        SaveSession();
+    }
+
+    private void SetVariations(ChangeEventArgs args)
+    {
+        if (int.TryParse(args.Value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var count))
+        {
+            variations = Math.Clamp(count, 1, SfxVariations.MAX_COUNT);
+            var saved = variations;
+            Hub.ChangeSettings(s => s.SfxVariations = saved);
+        }
+    }
+
+    private async Task ExportAsync(bool isAll)
+    {
+        var exported = await ExportFilesAsync(isAll);
+
+        // Keeping a version is the strongest "I like this" there is: the agent learns from it unless it was rated already.
+        if (IsUnrated(exported))
+        {
+            conversation[exported].Rating = 1;
+            Store.SaveConversation(voiceCharacter, conversation);
+            await SendAsync($"▲ I kept v{VersionNumber(exported)} (exported it)");
+        }
+    }
+
+    /// <summary>
+    /// The user told the agent to export: the files are written from the knobs its answer left, and with a place in the game they
+    /// go to a game agent. The export counts as ▲, as the button's does, but the agent learned from it in this same answer, so no
+    /// second request goes out.
+    /// </summary>
+    private async Task ExportForAgentAsync(SfxExportRequest request, string said, SfxAgentTurn turn)
+    {
+        if (isRecording)
+        {
+            turn.Done.Add("not exported: a take is being recorded");
+        }
+        else
+        {
+            if (request.Name.Length > 0)
+            {
+                name = request.Name;
+                SaveName();
+            }
+
+            if (request.Variations > 0)
+            {
+                variations = request.Variations;
+                var saved = variations;
+                Hub.ChangeSettings(s => s.SfxVariations = saved);
+            }
+
+            var exported = await ExportFilesAsync(request.IsAll);
+            if (lastExports.Count == 0)
+            {
+                turn.Done.Add(error ?? "nothing was exported");
+            }
+            else
+            {
+                turn.Done.Add(ExportedLine());
+                if (IsUnrated(exported))
+                {
+                    conversation[exported].Rating = 1;
+                }
+
+                if (request.Game.Length > 0)
+                {
+                    turn.Done.Add(HandToGame(request.Game, said));
+                }
+            }
+        }
+
+        Store.SaveConversation(voiceCharacter, conversation);
+    }
+
+    private string HandToGame(string game, string said)
+    {
+        var take = LoadedTake;
+        try
+        {
+            var handoff = new SfxHandoff(said, game, lastExports.Select(made => made.Path).ToList(), take is null ? "" : TakeLabel(take), take?.Character ?? "", take?.Folder ?? "");
+            var result = Handoff.Start(handoff, DateTimeOffset.Now);
+            return result.IsStarted ? $"a game agent is putting it in the game: \"{result.Title}\" on the grid" : $"brief written for a game agent, none started in this run: {result.BriefPath}";
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            AgentManager.Core.Diagnostics.AppLog.Error("sfx", "game hand-off failed", exception);
+            return "the game agent could not start: " + exception.Message;
+        }
+    }
+
+    private bool IsUnrated(int index)
+    {
+        return index >= 0 && index < conversation.Count && conversation[index].Rating == 0 && !conversation[index].IsAnswerOnly;
+    }
+
+    private string ExportedLine()
+    {
+        return lastExports.Count == 1 ? $"exported {lastExports[0].FileName}" : $"exported {lastExports.Count} files, {lastExports[0].FileName} to {lastExports[^1].FileName}";
+    }
+
+    /// <summary>Writes the clips with the knobs as they are: the version it exported, or -1 when it wrote nothing.</summary>
+    private async Task<int> ExportFilesAsync(bool isAll)
+    {
+        lastExports.Clear();
+        if (takeId is null || session is null || regions.Count == 0 || isExporting)
+        {
+            return -1;
+        }
+
+        isExporting = true;
+        error = null;
+        lastExports.Clear();
+        var exported = -1;
+        try
+        {
+            var knobs = new Dictionary<string, double>(recipe);
+            var clips = regions.ToArray();
+            var take = takeId;
+            var rate = session.Rate;
+            var description = string.Join(" → ", conversation.Take(version + 1).Where(turn => !turn.IsAnswerOnly).Select(turn => turn.Said));
+            var exportName = ExportName;
+            var indexes = isAll ? Enumerable.Range(0, clips.Length).ToList() : [Math.Clamp(selected, 0, clips.Length - 1)];
+            foreach (var index in indexes)
+            {
+                foreach (var variation in SfxVariations.Make(variations, knobs.GetValueOrDefault("vary"), Environment.TickCount ^ index))
+                {
+                    var bytes = await JS.InvokeAsync<byte[]>("sfx.renderRegion", index, false, new { pitchOffset = variation.PitchOffset, seed = variation.Seed }, clips[index], knobs);
+                    var samples = MemoryMarshal.Cast<byte, float>(bytes).ToArray();
+                    if (samples.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    var used = new Dictionary<string, double>(knobs) { ["pitch"] = knobs.GetValueOrDefault("pitch") + variation.PitchOffset };
+                    var record = new ExportRecord
+                    {
+                        Take = take, Region = clips[index], Description = description, Recipe = used, PitchOffset = variation.PitchOffset, Seed = variation.Seed, At = DateTimeOffset.Now,
+                    };
+                    lastExports.Add(Store.Export(exportName, samples, rate, record));
+                }
+            }
+
+            if (lastExports.Count > 0)
+            {
+                await OnNotify.InvokeAsync(ExportedLine());
+                exported = version;
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JSException)
+        {
+            error = "The export failed: " + exception.Message;
+            AgentManager.Core.Diagnostics.AppLog.Error("sfx", "export failed", exception);
+        }
+        finally
+        {
+            isExporting = false;
+        }
+
+        return exported;
+    }
+
+    private void OpenFolder()
+    {
+        System.IO.Directory.CreateDirectory(Store.TakesDirectory);
+        AgentManager.Core.Windows.Launcher.OpenFolder(Store.Directory);
+    }
+
+    // Only a click that also began on the backdrop closes: a slider or crop dragged out of the panel ends its click there.
+    private async Task OnBackdrop()
+    {
+        var wasPressedHere = isBackdropPressed;
+        isBackdropPressed = false;
+        if (wasPressedHere && !isRecording && !isAsking)
+        {
+            await CloseAsync();
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        if (isRecording)
+        {
+            await JS.InvokeVoidAsync("sfx.stopRecord");
+        }
+
+        await OnClose.InvokeAsync();
+    }
+
+    private static string Seconds(double seconds)
+    {
+        return seconds.ToString(seconds < 10 ? "F2" : "F1", CultureInfo.InvariantCulture) + " s";
+    }
+
+    private static string Invariant(double value)
+    {
+        return value.ToString(CultureInfo.InvariantCulture);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        isClosed = true;
+        Asking.Finished -= OnAskFinished;
+        askTick?.Dispose();
+        Link.StopAndSave = null;
+        Link.IsRecording = false;
+        try
+        {
+            await JS.InvokeVoidAsync("sfx.close");
+        }
+        catch (Exception exception) when (exception is JSDisconnectedException or TaskCanceledException or ObjectDisposedException)
+        {
+        }
+
+        self?.Dispose();
+        AgentManager.Core.Diagnostics.AppLog.Info("sfx", "recorder closed");
+    }
+
+    private enum EditKind
+    {
+        NewCharacter,
+        NewFolder,
+        Character,
+        Folder,
+    }
+
+    /// <summary>The one name box open in the takes list: a new character or folder, or a rename.</summary>
+    private sealed record Edit(EditKind Kind, string Character, string Folder);
+
+    private sealed record EditState(SoundRegion[] Regions, int Selected, Dictionary<string, double> Recipe, int Version);
+
+    public sealed record SfxDevice(string Id, string Label);
+
+    public sealed record SfxOpened(SfxDevice[]? Devices, string? Id, string? Label, string? Error);
+
+    public sealed record SfxTakeState(SoundRegion[] Regions, int Selected);
+
+    public sealed record SfxRenderStats(double Seconds, double PeakDb, double Ms, bool IsBroken);
+}

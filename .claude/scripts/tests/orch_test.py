@@ -76,7 +76,7 @@ def reset():
 	fresh = tempfile.mkdtemp(dir=STATE)
 	orch.STATE_DIR = fresh
 	orch.DB_PATH = os.path.join(fresh, 'orch.db')
-	orch.MIRROR_PATH = os.path.join(fresh, 'editor-session.json')
+	orch.MIRROR_PATH = os.path.join(fresh, 'orch-mirror.json')
 	orch.EVENTS_PATH = os.path.join(fresh, 'orch-events.log')
 	orch.HOOK_FIELDS_PATH = os.path.join(fresh, 'orch-hook-fields.log')
 	orch.STATUS_PATH = os.path.join(fresh, 'orch-status.json')
@@ -152,7 +152,7 @@ def test_classification():
 		("Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'Unreal|Coding' }", None),
 		('python .claude/scripts/tools/ue_python.py probe.py', 'editor'),
 		('p4 edit Source/MyGame/A.cpp', 'p4'),
-		('p4 -c ws sync //depot/...', 'sync'),
+		('p4 -c ws sync //stream/...', 'sync'),
 		('p4 revert -k Source/A.cpp', 'p4'),
 		('p4 opened', None),
 		('p4 status Source/...', None),
@@ -334,7 +334,8 @@ def test_lane_patch_note():
 	note = additional_context(result)
 	check('a Write beside a queue is not refused', pre is None, str(pre))
 	check('a note says who is queued, how long, and what to do', 'Menu fix (queued 7m ago)' in note and 'finish --id ' + gid[:8] in note and 'queue again' in note, note)
-	check('it is one line, marked as the orchestrator, never a decision', note.startswith('[orchestrator] ') and len(note.splitlines()) == 1
+	check('it is one line, marked as the orchestrator, never a decision', len([line for line in note.splitlines() if 'You hold the lane' in line]) == 1
+		and all(line.startswith('[orchestrator] ') for line in note.splitlines())
 		and 'decision' not in result and 'permissionDecision' not in result['hookSpecificOutput'], str(result))
 	check('the grant keeps running', active('PIE')[0]['id'] == gid and not denied(bash(100, BUILD)))
 	post(100)
@@ -362,7 +363,7 @@ def test_lane_patch_note_fires_per_grant_and_per_extension():
 	cli(200, 'acquire', '--kind', 'PIE', '--purpose', 'B', '--wait', '0')
 	for extension in ('.md', '.uasset', '.cs', '.json', '.hpp', '.txt', '.h.bak', 'py'):
 		_, result = edit_file(100, 'C:/x/thing' + extension)
-		check('%s stays quiet' % extension, result is None, str(result))
+		check('%s stays quiet' % extension, 'You hold the lane' not in additional_context(result), str(result))
 	_, result = edit_file(100, 'C:/x/thing.py', 'MultiEdit')
 	check('and those did not use up the note of the grant', 'You hold the lane' in additional_context(result), str(result))
 
@@ -370,7 +371,7 @@ def test_lane_patch_note_fires_per_grant_and_per_extension():
 	cli(100, 'acquire', '--kind', 'Build', '--purpose', 'A', '--wait', '0')
 	cli(200, 'acquire', '--kind', 'PIE', '--purpose', 'B', '--wait', '0')
 	result = post(100, 'Read', {'file_path': 'C:/x/harness.py'})
-	check('reading a script is not a patch', result is None, str(result))
+	check('reading a script is not a patch', 'You hold the lane' not in additional_context(result), str(result))
 	_, result = edit_file(200, 'C:/x/harness.py')
 	check('the agent in the queue writing its script is doing it right', result is None, str(result))
 	_, result = edit_file(100, 'C:/x/harness.py')
@@ -549,6 +550,33 @@ def test_stop_hook():
 	res = run_hook(300, 'Stop')
 	check('task blocked on the user lets it stop', res is None, json.dumps(res))
 
+def test_a_task_waiting_on_the_users_test():
+	reset()
+	code, out = cli(300, 'task', 'start', 'Menu layout', '--next', 'install')
+	tid = out.split()[1]
+	code, out = cli(300, 'task', 'test', tid, '--why', 'open the menu in PIE and check the layout')
+	check('task test is accepted', code == 0 and 'test' in out, out)
+	row = orch.connect().execute('SELECT state, blocked_on, why FROM tasks').fetchone()
+	check('it is blocked on a test by the user', (row['state'], row['blocked_on']) == ('blocked', 'user-test'), repr(dict(row)))
+	check('with what to test', row['why'] == 'open the menu in PIE and check the layout')
+	check('the feed carries it', task_named(fresh_feed(), 'Menu layout')['blockedOn'] == 'user-test')
+	check('it lets the agent stop', run_hook(300, 'Stop') is None)
+	kill(300)
+	orch.tick(orch.connect(), force=True)
+	check('it is not orphaned when the agent dies, as a task blocked on the user is not',
+		orch.connect().execute('SELECT state FROM tasks').fetchone()['state'] == 'blocked')
+	code, out = cli(200, 'task', 'start', 'Still going')
+	res = run_hook(200, 'Stop')
+	check('the stop reminder offers task test', res and 'task test' in res['reason'], json.dumps(res))
+	check('the stop reminder offers a wait on another agent or on background work', res and '--on agent:' in res['reason'] and '--on background' in res['reason'], json.dumps(res))
+
+def test_no_wait_while_holding():
+	reset()
+	cli(200, 'acquire', '--kind', 'PIE', '--purpose', 'B', '--wait', '0')
+	cli(100, 'acquire', '--kind', 'Deploy', '--purpose', 'A deploy', '--wait', '0')
+	code, out = cli(100, 'acquire', '--kind', 'Build', '--purpose', 'A build', '--wait', '0')
+	check('waiting while holding another grant is refused', code == 2 and 'deadlock' in out, out)
+
 
 def test_no_wait_while_holding():
 	reset()
@@ -565,7 +593,7 @@ def test_revert_protection_and_blame():
 	post(200, 'Write', {'file_path': path})
 	res = bash(100, 'p4 revert Source/MyGame/Zzz.cpp')
 	check('revert of a live session\'s file refused', denied(res), json.dumps(res))
-	res = bash(100, 'p4 revert //depot/main/...')
+	res = bash(100, 'p4 revert //stream/dev/...')
 	check('wildcard revert refused while others edit', denied(res))
 	bash(100, BUILD)
 	res = post(100, tool_input={'command': BUILD}, tool_response={'stdout': '%s(12): error C2065: x undeclared' % path})
@@ -723,6 +751,39 @@ def test_lane_turn_limits_only_a_hold_someone_waits_behind():
 	check('a holder past its turn can still finish', code == 0)
 	code, out = cli(200, 'acquire', '--kind', 'PIE', '--purpose', 'B', '--wait', '0')
 	check('the agent waiting gets the lane', code == 0 and bool(active('PIE')), out)
+
+def test_lane_turn_note_shows_the_holder_its_clock():
+	reset()
+	cli(100, 'acquire', '--kind', 'Build', '--purpose', 'A', '--wait', '0')
+	gid = active('Build')[0]['id'][:8]
+	check('with nobody waiting there is no clock to show', 'your turn on the lane' not in additional_context(post(100)))
+	cli(200, 'acquire', '--kind', 'PIE', '--purpose', 'B', '--wait', '0')
+	note = additional_context(post(100))
+	check('once someone queues the holder is told when its turn ends and how to release',
+		'1 agent(s) queued behind your Build grant ' + gid in note and 'ends in 20 min' in note and 'finish --id ' + gid in note, note)
+	check('it says so once', 'your turn on the lane' not in additional_context(post(100)))
+	advance(orch.LANE_TURN - orch.LANE_TURN_WARN)
+	note = additional_context(post(100))
+	check('and once more near the end', 'ends in 5 min' in note, note)
+	advance(60)
+	check('then not again', 'your turn on the lane' not in additional_context(post(100)))
+	with open(orch.EVENTS_PATH, encoding='utf-8') as f:
+		check('the journal records both notes', f.read().count('turn-note') == 2)
+
+	reset()
+	cli(100, 'acquire', '--kind', 'PIE', '--purpose', 'A', '--wait', '0')
+	advance(orch.LANE_TURN + 300)
+	cli(200, 'acquire', '--kind', 'PIE', '--purpose', 'B', '--wait', '0')
+	note = additional_context(post(100))
+	check('a long hold is told its notice at once', 'ends in %d min' % (orch.LANE_TURN_NOTICE // 60) in note, note)
+	check('and only once', 'your turn on the lane' not in additional_context(post(100)))
+
+	reset()
+	cli(100, 'acquire', '--kind', 'Build', '--purpose', 'A', '--wait', '0')
+	cli(None, 'hold', 'on')
+	cli(200, 'acquire', '--kind', 'PIE', '--purpose', 'B', '--wait', '0')
+	check('the user\'s hold stops the clock, so nothing is shown', 'your turn on the lane' not in additional_context(post(100)))
+	cli(None, 'hold', 'off')
 
 
 def test_lane_turn_gives_notice_to_a_long_hold():
@@ -1599,7 +1660,7 @@ def test_a_background_p4_keeps_the_mutex_while_it_runs():
 
 def test_the_idle_window_is_only_for_implicit_p4():
 	reset()
-	bash(100, 'p4 sync //depot/... && python long_test.py')
+	bash(100, 'p4 sync //stream/... && python long_test.py')
 	advance(orch.P4_IDLE * 3)
 	orch.tick(orch.connect(), force=True)
 	check('a Sync keeps the lane for its whole tool call', len(active('Sync')) == 1)
@@ -1809,6 +1870,63 @@ def test_channels_still_work_beside_agent_names():
 	_, out = cli(200, '--as', 'solo', 'msg', '--to', 'solo', 'not to myself')
 	check('an agent never messages itself by its own name', 'SENT to the solo backlog' in out, out)
 
+def test_the_master_agent_address_is_private():
+	reset()
+	_, out = cli(100, 'msg', '--to', 'master-agent', 'before it runs')
+	check('mail to a master agent not yet running waits in its backlog', 'SENT to the master-agent backlog' in out and 'new channel' not in out, out)
+	code, out = cli(300, 'inbox', 'master-agent')
+	check('another agent cannot read it as a channel', code == 2 and 'not a channel' in out, out)
+	check('and joins nothing', members_of('master-agent') == [], repr(members_of('master-agent')))
+	_, out = cli(200, '--as', 'master-agent', 'inbox', 'master-agent')
+	check('the master agent reads its backlog', 'before it runs' in out, out)
+	_, out = cli(100, 'msg', '--to', 'master-agent', 'a report')
+	check('then mail reaches only it', 'SENT to agent:master-agent' in out and owner(300) not in out, out)
+
+
+def test_an_inbox_wait_ends_when_the_lane_is_granted():
+	reset()
+	cli(100, 'acquire', '--kind', 'Build', '--purpose', 'A', '--wait', '0')
+	code, out = cli(200, 'acquire', '--kind', 'Build', '--purpose', 'B', '--wait', '0')
+	check('the second agent queues', code == 3, out)
+	qid = out.split('id=')[1][:8]
+	gid = active('Build')[0]['id']
+	real_sleep = orch.time.sleep
+
+	def holder_finishes(seconds):
+		orch.time.sleep = real_sleep
+		advance(seconds)
+		cli(100, 'finish', '--id', gid)
+		# Its own background `acquire --until-granted` takes the grant while it waits on mail.
+		cli(200, 'acquire', '--id', qid, '--wait', '0')
+	orch.time.sleep = holder_finishes
+	try:
+		code, out = cli(200, 'inbox', '--wait', '60')
+	finally:
+		orch.time.sleep = real_sleep
+	check('a grant that landed ends the wait and says so', 'GRANTED Build' in out and 'waited on the inbox' in out, out)
+
+
+def test_an_old_engine_path_is_refused():
+	reset()
+	folder = tempfile.mkdtemp(dir=STATE)
+	path = os.path.join(folder, 'MyGame.uproject')
+	with open(path, 'w') as f:
+		json.dump({'EngineAssociation': '5.9'}, f)
+	real = orch.UPROJECT
+	orch.use_project(path)
+	try:
+		old = '"C:/Program Files/Epic Games/UE_5.8/Engine/Build/BatchFiles/Build.bat" MyGameEditor Win64 Development -Project="C:/x/MyGame.uproject"'
+		why = orch.engine_path_clash(old)
+		check('a build through another engine version is refused', why and 'UE_5.8' in why and '5.9' in why, why)
+		check('the project\'s own engine passes', orch.engine_path_clash(old.replace('UE_5.8', 'UE_5.9')) is None)
+		check('another project through any engine is not this one\'s business', orch.engine_path_clash(old.replace('MyGame.uproject', 'Other.uproject')) is None)
+		with open(path, 'w') as f:
+			json.dump({'EngineAssociation': '{1234-ABCD}'}, f)
+		check('a source build association names no version, so nothing is refused', orch.engine_path_clash(old) is None)
+	finally:
+		orch.use_project(real)
+
+
 
 def test_hook_messages_teach_the_waiter_that_goes_by_exit_codes():
 	reset()
@@ -1945,11 +2063,11 @@ def test_a_transfer_starts_a_fresh_turn():
 
 def test_p4_processes_are_tracked_by_verb():
 	cases = [
-		('"C:\\Program Files\\Perforce\\p4.exe" sync //depot/main/...', 'p4-sync'),
+		('"C:\\Program Files\\Perforce\\p4.exe" sync //stream/dev/...', 'p4-sync'),
 		('p4 -c my_workspace sync', 'p4-sync'),
 		('p4.exe unshelve -s 5', 'p4-sync'),
 		('p4 revert Source/A.cpp', 'p4-sync'),
-		('p4 sync -n //depot/...', None),
+		('p4 sync -n //stream/...', None),
 		('p4 revert -a Source/...', None),
 		('p4 edit Source/A.cpp', None),
 		('p4 submit -c 5', None),
@@ -1971,9 +2089,9 @@ def test_a_release_waits_out_a_running_p4_sync():
 	code, out = cli(100, 'acquire', '--kind', 'Sync', '--purpose', 'A: pull latest', '--wait', '0')
 	gid = active('Sync')[0]['id']
 	cli(200, 'acquire', '--kind', 'Build', '--purpose', 'B', '--wait', '0')
-	bash(100, 'p4 sync //depot/...')
+	bash(100, 'p4 sync //stream/...')
 	proc(101, 100, 'bash.exe')
-	proc(102, 101, 'p4.exe', cmd='p4 sync //depot/...')
+	proc(102, 101, 'p4.exe', cmd='p4 sync //stream/...')
 	orch.tick(orch.connect(), force=True)
 	advance(orch.LANE_TURN + orch.LANE_TURN_HARD_STOP + 60)
 	cli(200, 'heartbeat')
@@ -1993,7 +2111,7 @@ def test_a_plain_finish_waits_out_a_running_p4_sync():
 	cli(100, 'acquire', '--kind', 'Sync', '--purpose', 'A', '--wait', '0')
 	gid = active('Sync')[0]['id']
 	proc(101, 100, 'bash.exe')
-	proc(102, 101, 'p4.exe', cmd='p4 sync //depot/...')
+	proc(102, 101, 'p4.exe', cmd='p4 sync //stream/...')
 	orch.tick(orch.connect(), force=True)
 	code, out = cli(100, 'finish', '--id', gid[:8], '--evidence', 'left it running')
 	check('finish answers at once', code == 0 and 'FINISHED' in out, out)
@@ -2005,9 +2123,9 @@ def test_a_plain_finish_waits_out_a_running_p4_sync():
 
 def test_a_background_p4_sync_keeps_its_implicit_grant():
 	reset()
-	bash(100, 'p4 sync //depot/...', run_in_background=True)
+	bash(100, 'p4 sync //stream/...', run_in_background=True)
 	proc(101, 100, 'bash.exe')
-	proc(102, 101, 'p4.exe', cmd='p4 sync //depot/...')
+	proc(102, 101, 'p4.exe', cmd='p4 sync //stream/...')
 	post(100)
 	orch.tick(orch.connect(), force=True)
 	advance(60)
@@ -2409,7 +2527,7 @@ def test_feed_activity_says_what_a_grant_is_doing():
 	reset()
 	cli(100, 'acquire', '--kind', 'Sync', '--purpose', 'x', '--wait', '0')
 	check('a Sync grant with nothing running is holding', lane()['activity'] == 'has the editor for a p4 sync')
-	proc(150, 100, 'p4.exe', cmd='p4 sync //depot/...')
+	proc(150, 100, 'p4.exe', cmd='p4 sync //stream/...')
 	check('a p4 sync under its owner is syncing', lane()['activity'] == 'syncing from p4')
 	kill(150)
 	reset()
@@ -3297,6 +3415,7 @@ def main():
 		test_human_hold()
 		test_hold_survives_holder_stopping()
 		test_lane_turn_limits_only_a_hold_someone_waits_behind()
+		test_lane_turn_note_shows_the_holder_its_clock()
 		test_lane_turn_gives_notice_to_a_long_hold()
 		test_lane_turn_never_stops_a_running_command_before_the_hard_stop()
 		test_lane_turn_reclaims_a_holder_that_ignores_it()
@@ -3337,6 +3456,9 @@ def main():
 		test_a_restart_of_a_session_with_no_hooks()
 		test_msg_to_a_bare_agent_name()
 		test_channels_still_work_beside_agent_names()
+		test_the_master_agent_address_is_private()
+		test_an_inbox_wait_ends_when_the_lane_is_granted()
+		test_an_old_engine_path_is_refused()
 		test_hook_messages_teach_the_waiter_that_goes_by_exit_codes()
 		test_a_no_op_reorder_changes_nothing()
 		test_a_real_reorder_only_resets_the_moved_row()
@@ -3384,6 +3506,7 @@ def main():
 		test_a_transfer_brings_the_pie_with_it()
 		test_hold_stop_pie_stops_only_the_holders()
 		test_feed_says_whether_the_holder_owns_the_pie()
+		test_a_task_waiting_on_the_users_test()
 	finally:
 		shutil.rmtree(STATE, ignore_errors=True)
 	print('\n%d failure(s)%s' % (len(FAILURES), (': ' + ', '.join(FAILURES)) if FAILURES else ''))

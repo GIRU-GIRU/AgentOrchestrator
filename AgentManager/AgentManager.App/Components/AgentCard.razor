@@ -1,7 +1,7 @@
-<div class="card @Ascii.Css(Agent.State) @(Ascii.IsBuilding(Agent) ? "s-building" : "") @(Ascii.ShowsBug(Agent) ? "s-testing" : "") @(Selected ? "selected" : "") @(Agent.Pinned ? "pinned" : "") @(Agent.IsMasterAgent ? "master-card" : "") @(IsClosing ? "closing" : "") @(IsDimmed ? "dimmed" : "")"
+<div class="card @Ascii.Css(Agent.State) @(Ascii.IsBuilding(Agent) ? "s-building" : "") @(Ascii.ShowsBug(Agent) ? "s-testing" : "") @(Selected ? "selected" : "") @(Agent.Pinned ? "pinned" : "") @(Agent.IsMasterAgent ? "master-card" : "") @(IsClosing ? "closing" : "") @(IsDimmed ? "dimmed" : "") @(Picked ? "am-picked" : "")"
      data-flip="@Agent.Key"
      style="--i:@Index; @PositionStyle --gold:@Gold"
-     @onclick="e => OnOpen.InvokeAsync((e.CtrlKey, Agent.Key))"
+     @onclick="e => OnOpen.InvokeAsync((e.CtrlKey, e.ShiftKey, Agent.Key))"
      @oncontextmenu="e => OnMenu.InvokeAsync((e, Agent.Key))"
      @oncontextmenu:preventDefault="true"
      @oncontextmenu:stopPropagation="true"
@@ -27,12 +27,21 @@
                 <MasterIcon />
             }
             <KindIcon Kind="Agent.Kind" />
+            @if (!string.IsNullOrEmpty(Agent.Model))
+            {
+                <span class="fm-model @KindIcon.CssClass(Agent.Kind)">@(Agent.Kind == AgentKind.Codex ? AgentManager.Core.Codex.CodexSource.ShortModel(Agent.Model) : Agent.Model)</span>
+            }
         </div>
+        @if (!string.IsNullOrEmpty(Agent.Effort))
+        {
+            <div class="fm-effort" title="reasoning effort">@Agent.Effort</div>
+        }
         <div class="fm-state">@FarState</div>
         <div class="fm-name">@Agent.Name</div>
     </div>
 
     <div class="glow"></div>
+    <div class="am-pick-ring" aria-hidden="true"></div>
 
     <div class="flash" @key="@("flash-" + Ascii.Css(Agent.State) + (Ascii.IsBuilding(Agent) ? "-build" : ""))"></div>
 
@@ -52,6 +61,9 @@
                     break;
                 case AgentState.NeedsInput:
                     <span class="c-face">!</span>
+                    break;
+                case AgentState.AwaitingTest:
+                    <span class="c-face">◎</span>
                     break;
                 case AgentState.Asked:
                     <span class="c-face">?</span>
@@ -133,7 +145,7 @@
         <span class="bright">@ModelText</span>
         @if (!string.IsNullOrEmpty(Agent.Effort))
         {
-            <span class="dim">@@@Agent.Effort</span>
+            <span class="effort-tag" title="reasoning effort">@Agent.Effort</span>
         }
         <span class="surface">@Agent.Surface</span>
     </div>
@@ -151,12 +163,27 @@
             case var _ when IsClosing:
                 <span class="rule-text"><span class="blink">✕</span> closing its window@(ClosingFor)</span>
                 break;
+            case AgentState.Working when IsMedieval:
+                <span class="mr-forge" title="@Agent.StateReason">
+                    <span class="mr-cross">✠</span>
+                    <span class="mr-verb scr" data-text="@AgentManager.Core.State.Skins.ForgeWord(Ascii.WorkActivity(Agent), Agent.CurrentTool is null && Agent.RunningSubagents > 0)"></span>
+                    <span class="mr-sword" aria-hidden="true"><span class="mr-hilt">◆</span><span class="mr-grip">═</span><span class="mr-hilt">╬</span><span class="mr-blade">━━━━━━━━━━━━━━━━<span class="mr-glint">━━</span></span><span class="mr-tip">▸</span></span>
+                    @if (!string.IsNullOrEmpty(Agent.Effort))
+                    {
+                        <span class="mr-effort">@Agent.Effort.ToUpperInvariant()</span>
+                    }
+                    <span class="mr-clock">@Ascii.Duration(Now - (Agent.TurnStartedAt ?? Now))</span>
+                </span>
+                break;
             case AgentState.Working:
                 break;
             case AgentState.NeedsInput when NeedsInputText.Length > 0:
                 <span class="rule-text"><span class="blink">!</span> @NeedsInputText</span>
                 break;
             case AgentState.NeedsInput:
+                break;
+            case AgentState.AwaitingTest:
+                <span class="rule-text"><span class="blink">◎</span> @TestText</span>
                 break;
             case AgentState.Asked:
                 <span class="rule-text"><span class="bob">?</span> @Ascii.Clip(Agent.QuestionText, 60)</span>
@@ -185,7 +212,7 @@
     <div class="prompts">
         @foreach (var prompt in Agent.Prompts.TakeLast(PROMPTS_SHOWN).Reverse())
         {
-            <div class="prompt" @key="prompt.At" title="@prompt.Text">
+            <div class="prompt" @key="prompt.Number" title="@prompt.Text">
                 <span class="prompt-mark">›</span>
                 <span class="prompt-text">@prompt.Text</span>
                 <span class="prompt-age">@Ascii.Ago(prompt.At, Now)</span>
@@ -255,10 +282,31 @@
             </svg>
         </div>
     }
+
+    @if (Agent.State != AgentState.Closed && Agent.DockedSubagents(Now) is { Count: > 0 } docked)
+    {
+        <div class="sub-dock">
+            @foreach (var sub in docked.Take(MAX_SUB_TABS))
+            {
+                <button @key="sub.Id" class="sub-tab @(sub.IsRunning ? "live" : "done") @(OpenSubagent == sub.Id ? "open" : "")" title="@SubagentLabel(sub)"
+                        @onclick="e => OnSubagent.InvokeAsync((e, Agent.Key, sub.Id))" @onclick:stopPropagation="true">
+                    <span class="sub-tab-mark">@(sub.IsRunning ? "●" : "✓")</span>
+                    <span class="sub-tab-text">@SubagentLabel(sub)</span>
+                </button>
+            }
+            @if (docked.Count > MAX_SUB_TABS)
+            {
+                <span class="sub-tab more" title="@(docked.Count - MAX_SUB_TABS) more in the details (z)">+@(docked.Count - MAX_SUB_TABS)</span>
+            }
+        </div>
+    }
 </div>
 
 @code {
     private const int PROMPTS_SHOWN = 2;
+
+    /// <summary>As many tabs as fit down the card's right edge.</summary>
+    private const int MAX_SUB_TABS = 4;
 
     /// <summary>The badge's words, which far out are the only state that can be read; a card waiting on the user has no badge up close because its red says it.</summary>
     private string FarState => IsClosing ? "✕ CLOSING" : Agent.State == AgentState.NeedsInput ? "! NEEDS YOU" : Ascii.Badge(Agent);
@@ -278,7 +326,11 @@
     public int Index { get; set; }
 
     [Parameter]
-    public EventCallback<(bool Ctrl, string Key)> OnOpen { get; set; }
+    public EventCallback<(bool Ctrl, bool Shift, string Key)> OnOpen { get; set; }
+
+    /// <summary>In the Shift selection, apart from <see cref="Selected"/>, the keyboard's one card.</summary>
+    [Parameter]
+    public bool Picked { get; set; }
 
     [Parameter]
     public EventCallback<(MouseEventArgs, string)> OnMenu { get; set; }
@@ -315,9 +367,25 @@
     [Parameter]
     public bool IsDimmed { get; set; }
 
+    [Parameter]
+    public EventCallback<(MouseEventArgs Args, string Key, string SubagentId)> OnSubagent { get; set; }
+
+    /// <summary>The subagent whose details are open from this card, so its tab shows pressed.</summary>
+    [Parameter]
+    public string? OpenSubagent { get; set; }
+
+    public static string SubagentLabel(SubagentInfo sub)
+    {
+        return string.IsNullOrWhiteSpace(sub.Description) ? sub.Type : sub.Description;
+    }
+
     /// <summary>In the dock, which places it: no position of its own, and hiding a card with none would hide this one.</summary>
     [Parameter]
     public bool IsDocked { get; set; }
+
+    /// <summary>The Medieval Retro skin is on: a working card shows the sword line of the thinking mod in <c>ClaudeMods/</c> in its status row.</summary>
+    [Parameter]
+    public bool IsMedieval { get; set; }
 
     private string PositionStyle => IsDocked ? "" : Position is { } at
         ? string.Create(CultureInfo.InvariantCulture, $"left:{Math.Round(at.X)}px; top:{Math.Round(at.Y)}px; z-index:{at.Z + BASE_Z};")
@@ -326,7 +394,7 @@
     /// <summary>Above the category boxes and the wires under the cards, whatever a card's own stacking number is.</summary>
     private const int BASE_Z = 10;
 
-    private string ModelText => string.IsNullOrEmpty(Agent.Model) ? (Agent.Kind == AgentKind.Claude ? "Claude" : "Codex") : Agent.Model;
+    private string ModelText => string.IsNullOrEmpty(Agent.Model) ? KindIcon.Label(Agent.Kind) : Agent.Model;
 
     private Task CornerClick()
     {
@@ -366,6 +434,9 @@
             return Ascii.Clip(Agent.StateReason, 56);
         }
     }
+
+    /// <summary>What the agent asked the user to test, from its task's <c>--why</c>, else the task's title.</summary>
+    private string TestText => Ascii.Clip(Agent.Lane?.TaskWhy ?? Agent.Lane?.TaskTitle ?? Agent.StateReason, 60);
 
     private string LaneText
     {

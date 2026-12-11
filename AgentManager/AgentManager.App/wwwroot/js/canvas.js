@@ -37,15 +37,17 @@ window.canvas = (() => {
     let dots = null;
     let shownZoom = 0;
     let zoomRule = null;
+    let band = null;
 
     function init(reference, view) {
         dotnet = reference;
         root = document.getElementById('canvas');
         world = document.getElementById('canvas-world');
         dots = document.getElementById('canvas-dots');
+        band = document.getElementById('canvas-band');
         // A rule of its own, so a zoom step recalculates the boxes and each card's far mark, X and launch ring, not every node in every card under a shared variable.
         const sheet = document.createElement('style');
-        sheet.textContent = '.cat-box, .far-mark, .xmark, .launch-portal { --z: 1; }';
+        sheet.textContent = '.cat-box, .far-mark, .xmark, .launch-portal, .am-pick-ring { --z: 1; }';
         document.head.appendChild(sheet);
         zoomRule = sheet.sheet.cssRules[0];
         if (view?.hasView) {
@@ -56,6 +58,12 @@ window.canvas = (() => {
 
         apply();
         root.addEventListener('pointerdown', onDown);
+        // Card text is selectable, so Shift+click would extend a text selection from the last click; only mousedown's default starts one.
+        root.addEventListener('mousedown', e => {
+            if (e.shiftKey && e.button === 0 && !e.target.closest(NOT_DRAGGABLE)) {
+                e.preventDefault();
+            }
+        });
         root.addEventListener('wheel', onWheel, { passive: false });
         document.addEventListener('pointermove', onMove);
         document.addEventListener('pointerup', onUp);
@@ -147,10 +155,49 @@ window.canvas = (() => {
         return [...world.querySelectorAll(':scope > .card')];
     }
 
-    function centreIn(card, box) {
+    function centreInRect(card, left, top, right, bottom) {
         const x = card.offsetLeft + card.offsetWidth / 2;
         const y = card.offsetTop + card.offsetHeight / 2;
-        return x >= box.offsetLeft && x <= box.offsetLeft + box.offsetWidth && y >= box.offsetTop && y <= box.offsetTop + box.offsetHeight;
+        return x >= left && x <= right && y >= top && y <= bottom;
+    }
+
+    function centreIn(card, box) {
+        return centreInRect(card, box.offsetLeft, box.offsetTop, box.offsetLeft + box.offsetWidth, box.offsetTop + box.offsetHeight);
+    }
+
+    // The Shift box in world units, from where the press started to where the pointer is now.
+    function selectRect(done) {
+        const from = worldAt(done.startX, done.startY);
+        const to = worldAt(done.startX + done.dx, done.startY + done.dy);
+        return { left: Math.min(from.x, to.x), top: Math.min(from.y, to.y), right: Math.max(from.x, to.x), bottom: Math.max(from.y, to.y) };
+    }
+
+    function boxed(done) {
+        const rect = selectRect(done);
+        return cards().filter(card => centreInRect(card, rect.left, rect.top, rect.right, rect.bottom));
+    }
+
+    // The band is drawn in screen pixels over the canvas; the cards it would pick are marked with an attribute, since Blazor rewrites a card's class.
+    function drawSelect(done) {
+        const bounds = root.getBoundingClientRect();
+        const left = Math.min(done.startX, done.startX + done.dx) - bounds.left;
+        const top = Math.min(done.startY, done.startY + done.dy) - bounds.top;
+        band.style.left = `${Math.round(left)}px`;
+        band.style.top = `${Math.round(top)}px`;
+        band.style.width = `${Math.round(Math.abs(done.dx))}px`;
+        band.style.height = `${Math.round(Math.abs(done.dy))}px`;
+        band.style.display = 'block';
+        const inside = new Set(boxed(done));
+        for (const card of cards()) {
+            card.toggleAttribute('data-am-boxing', inside.has(card));
+        }
+    }
+
+    function endSelect() {
+        band.style.display = '';
+        for (const card of world.querySelectorAll(':scope > .card[data-am-boxing]')) {
+            card.removeAttribute('data-am-boxing');
+        }
     }
 
     function start(kind, e, el, extra) {
@@ -190,16 +237,23 @@ window.canvas = (() => {
 
         const card = target.closest('.canvas-world > .card');
         if (card) {
-            start('card', e, card, { key: card.dataset.flip, fromLeft: card.offsetLeft, fromTop: card.offsetTop });
+            // A picked card takes every other picked card with it.
+            const group = card.classList.contains('am-picked') ? cards().filter(other => other !== card && other.classList.contains('am-picked')) : [];
+            start('card', e, card, { key: card.dataset.flip, fromLeft: card.offsetLeft, fromTop: card.offsetTop, group });
             return;
         }
 
-        start('pan', e, root, { fromX: panX, fromY: panY });
+        if (e.shiftKey) {
+            start('select', e, root, {});
+            return;
+        }
+
+        start('pan', e, root, { fromX: panX, fromY: panY, clearsPicks: true });
     }
 
     function activate() {
         action.isActive = true;
-        document.body.classList.add('dragging-card');
+        document.body.classList.add(action.kind === 'select' ? 'canvas-selecting' : 'dragging-card');
         try {
             action.el.setPointerCapture(action.pointerId);
         } catch {
@@ -207,6 +261,8 @@ window.canvas = (() => {
 
         if (action.kind === 'card') {
             action.el.dataset.dragging = '1';
+            action.carried = action.group.map(card => ({ card, fromLeft: card.offsetLeft, fromTop: card.offsetTop }));
+            action.carried.forEach(item => item.card.classList.add('canvas-carried'));
         } else if (action.kind === 'box') {
             action.carried = cards().filter(card => centreIn(card, action.el)).map(card => ({ card, fromLeft: card.offsetLeft, fromTop: card.offsetTop }));
             action.el.classList.add('canvas-carried');
@@ -231,6 +287,8 @@ window.canvas = (() => {
             activate();
         }
 
+        action.dx = dx;
+        action.dy = dy;
         action.worldDx = dx / zoom;
         action.worldDy = dy / zoom;
         if (action.kind === 'pan') {
@@ -254,6 +312,12 @@ window.canvas = (() => {
         if (kind === 'card') {
             shift(el, dx, dy);
             window.bridges?.track(el);
+            for (const item of action.carried) {
+                shift(item.card, dx, dy);
+                window.bridges?.track(item.card);
+            }
+        } else if (kind === 'select') {
+            drawSelect(action);
         } else if (kind === 'box') {
             shift(el, dx, dy);
             for (const item of action.carried) {
@@ -268,6 +332,11 @@ window.canvas = (() => {
 
     function onUp(e) {
         if (action && e.pointerId === action.pointerId) {
+            // A plain click on empty canvas, not a pan, clears the Shift selection.
+            if (!action.isActive && action.clearsPicks) {
+                dotnet?.invokeMethodAsync('CanvasEmptyClickJs');
+            }
+
             finish(false);
         }
     }
@@ -289,13 +358,23 @@ window.canvas = (() => {
 
         cancelAnimationFrame(dragFrame);
         dragFrame = 0;
-        document.body.classList.remove('dragging-card');
+        document.body.classList.remove('dragging-card', 'canvas-selecting');
         root.classList.remove('canvas-panning');
         delete done.el.dataset.dragging;
         done.el.classList.remove('canvas-carried');
         (done.carried ?? []).forEach(item => item.card.classList.remove('canvas-carried'));
         swallowClick = true;
         setTimeout(() => { swallowClick = false; }, 300);
+        if (done.kind === 'select') {
+            const picked = isCancel ? [] : boxed(done).map(card => card.dataset.flip);
+            endSelect();
+            if (picked.length > 0) {
+                dotnet?.invokeMethodAsync('CanvasPickedJs', picked);
+            }
+
+            return;
+        }
+
         if (done.kind === 'pan') {
             if (isCancel) {
                 panX = done.fromX;
@@ -347,7 +426,7 @@ window.canvas = (() => {
     function send(done) {
         const id = done.el.dataset.cat;
         if (done.kind === 'card') {
-            dotnet?.invokeMethodAsync('CanvasCardMovedJs', moveOf(done.el));
+            dotnet?.invokeMethodAsync('CanvasCardsMovedJs', [done.el, ...done.carried.map(item => item.card)].map(moveOf));
         } else if (done.kind === 'box') {
             dotnet?.invokeMethodAsync('CanvasBoxMovedJs', id, done.el.offsetLeft, done.el.offsetTop, done.carried.map(item => moveOf(item.card)));
         } else if (done.kind === 'resize') {
@@ -433,5 +512,19 @@ window.canvas = (() => {
         }
     }
 
-    return { init, fit, reveal, worldAt, reapply, zoomOf: () => zoom };
+    // Where Del's question about the picked cards opens: under them if they are on screen, else the middle of the canvas.
+    function anchorOf(keys) {
+        const view = root.getBoundingClientRect();
+        const shown = cards().filter(card => keys.includes(card.dataset.flip)).map(card => card.getBoundingClientRect())
+            .filter(box => box.right > view.left && box.left < view.right && box.bottom > view.top && box.top < view.bottom);
+        if (shown.length === 0) {
+            return [view.left + view.width / 2, view.top + view.height / 3];
+        }
+
+        const left = Math.min(...shown.map(box => box.left));
+        const bottom = Math.max(...shown.map(box => box.bottom));
+        return [Math.max(view.left + 8, left), Math.min(view.bottom - 8, bottom + 8)];
+    }
+
+    return { init, fit, reveal, worldAt, reapply, anchorOf, zoomOf: () => zoom, isDragging: () => !!action?.isActive };
 })();

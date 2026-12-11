@@ -46,6 +46,9 @@ public sealed class OrchestratorReader
 
     private IReadOnlyList<StatusTask> openTasks = [];
 
+    /// <summary>How much of an unread row's text is read: enough for the header that names its channel and sender.</summary>
+    private const int UNREAD_HEADER_CHARS = 400;
+
     public OrchestratorReader(string stateDir)
     {
         StateDir = stateDir;
@@ -63,6 +66,9 @@ public sealed class OrchestratorReader
     public IReadOnlyDictionary<string, IReadOnlyList<string>> Channels { get; private set; } = new Dictionary<string, IReadOnlyList<string>>();
 
     public string? Error { get; private set; }
+
+    /// <summary>Mail no agent has had yet, read with the tasks; a channel's backlog (<c>channel:&lt;work&gt;</c>, waiting for someone to join) is not anyone's.</summary>
+    public IReadOnlyList<UnreadMail> Unread { get; private set; } = [];
 
     public void Poll(ChatLog chat, int chatDays, Func<string, string> nameOf, DateTimeOffset now)
     {
@@ -85,6 +91,7 @@ public sealed class OrchestratorReader
                 nextInbox = now + INBOX_PERIOD;
                 ReadInbox(chat, chatDays, nameOf, now);
                 openTasks = ReadOpenTasks();
+                Unread = ReadUnread();
             }
 
             if (now >= nextGrants)
@@ -146,7 +153,8 @@ public sealed class OrchestratorReader
             day.BusySeconds,
             day.ElapsedSeconds,
             day.Grants,
-            day.Builds);
+            day.Builds,
+            feed.EditorPids);
     }
 
     public LaneInfo LaneFor(string owner, DateTimeOffset now)
@@ -211,7 +219,7 @@ public sealed class OrchestratorReader
 
     private static LaneEntry Entry(StatusGrant grant, Func<string, string> nameOf, DateTimeOffset since)
     {
-        return new LaneEntry(grant.Owner, nameOf(grant.Owner), grant.Kind, grant.Purpose, since, grant.Position);
+        return new LaneEntry(grant.Owner, nameOf(grant.Owner), grant.Kind, grant.Purpose, since, grant.Position, grant.Activity);
     }
 
     private void ReadFeed()
@@ -337,6 +345,24 @@ public sealed class OrchestratorReader
         }
 
         return tasks;
+    }
+
+    private List<UnreadMail> ReadUnread()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id, owner, created, substr(text, 1, $chars) FROM inbox WHERE delivered != 1 AND owner NOT LIKE $backlog";
+        command.Parameters.AddWithValue("$chars", UNREAD_HEADER_CHARS);
+        command.Parameters.AddWithValue("$backlog", CHANNEL_BACKLOG_PREFIX + "%");
+        using var reader = command.ExecuteReader();
+        var rows = new List<UnreadMail>();
+        while (reader.Read())
+        {
+            var message = InboxParser.Parse(Text(reader, 3));
+            rows.Add(new UnreadMail(reader.GetInt64(0), Text(reader, 1), Time(reader, 2) ?? DateTimeOffset.UnixEpoch, message.SenderOwner, message.SenderName, message.Work));
+        }
+
+        return rows;
     }
 
     private Dictionary<string, IReadOnlyList<string>> ReadChannels()

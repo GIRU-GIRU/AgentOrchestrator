@@ -1,5 +1,6 @@
 using AgentManager.Core;
 using AgentManager.Core.Model;
+using AgentManager.Core.State;
 
 namespace AgentManager.Tests;
 
@@ -99,10 +100,47 @@ public sealed class SendAndRestoreTests
     [Fact]
     public void RecordKeepsWhatARestoreNeeds()
     {
-        var record = SessionRestore.Record(Agent() with { Cwd = "C:/work", Prompts = [new PromptLine(NOW, "fix the door")] });
+        var record = SessionRestore.Record(Agent() with { Cwd = "C:/work", Prompts = [new PromptLine(NOW, "fix the door", 1)] });
 
         Assert.Equal(("claude:a", "claude --resume a", "C:/work", "fix the door"), (record.Key, record.ResumeCommand, record.Cwd, record.LastPrompt));
         Assert.True(SessionRestore.IsSameSet([record], [SessionRestore.Record(Agent() with { Cwd = "C:/work" })]));
         Assert.False(SessionRestore.IsSameSet([record], []));
+    }
+}
+
+public sealed class SessionResumeTests
+{
+    [Fact]
+    public void ConcurrentRequestsLaunchOnceAndAStillRunningSessionCannotLaunchAgain()
+    {
+        var starts = new SessionResume();
+        var now = DateTimeOffset.UtcNow;
+        var count = 0;
+        Parallel.For(0, 100, _ => starts.TryStart("agent", now, () => false, () => Interlocked.Increment(ref count)));
+        Assert.Equal(1, count);
+        Assert.True(starts.IsStarting("agent", now));
+        starts.Observe(["agent"], now);
+        Assert.False(starts.TryStart("agent", now, () => true, () => Interlocked.Increment(ref count)));
+        Assert.True(starts.TryStart("agent", now, () => false, () => Interlocked.Increment(ref count)));
+        Assert.Equal(2, count);
+    }
+
+    [Fact]
+    public void ASecondCrashWhileRestoringPreservesOutstandingSessionsAndKeepsTheNewestRecord()
+    {
+        static OpenWindowRecord Row(string key, string name) => new() { Key = key, Name = name };
+        var latest = Row("a", "updated");
+        var missing = Row("b", "still to restore");
+        Assert.Equal([latest, missing], SessionRestore.AfterRestart([latest], [Row("a", "old"), missing]));
+    }
+
+    [Fact]
+    public void FailedAndUnconfirmedStartsCanBeRetried()
+    {
+        var starts = new SessionResume();
+        var now = DateTimeOffset.UtcNow;
+        Assert.Throws<InvalidOperationException>(() => starts.TryStart("agent", now, () => false, () => throw new InvalidOperationException()));
+        Assert.True(starts.TryStart("agent", now, () => false, () => { }));
+        Assert.True(starts.TryStart("agent", now.AddMinutes(3), () => false, () => { }));
     }
 }

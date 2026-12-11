@@ -1,3 +1,4 @@
+using AgentManager.Core.Antigravity;
 using AgentManager.Core.Chat;
 using AgentManager.Core.Claude;
 using AgentManager.Core.Codex;
@@ -39,6 +40,8 @@ public sealed class AgentHub : IDisposable
     private readonly ClaudeSource claude;
 
     private readonly CodexSource codex;
+
+    private readonly AntigravitySource antigravity;
 
     private readonly Dictionary<string, OrchestratorReader> orchestrators = new(StringComparer.OrdinalIgnoreCase);
 
@@ -84,6 +87,12 @@ public sealed class AgentHub : IDisposable
 
     private readonly CodexMasterWatch codexMasterWatch;
 
+    private readonly SessionResume resumes = new();
+
+    private int launchingEditor;
+
+    private readonly LaneWatch laneWatch;
+
     /// <summary>Read from the raw sources, so a Master Agent the user has hidden still counts as running.</summary>
     private volatile string? masterAgentRunningKey;
 
@@ -99,20 +108,28 @@ public sealed class AgentHub : IDisposable
 
     private DateTimeOffset nextPrune;
 
-    public AgentHub(ManagerStore store, string claudeDir, string codexDir, string? livePath = null, DateTimeOffset? logonAt = null, MasterAgentSetup? masterAgentSetup = null)
+    public AgentHub(ManagerStore store, string claudeDir, string codexDir, string? livePath = null, DateTimeOffset? logonAt = null, MasterAgentSetup? masterAgentSetup = null, string? antigravityDir = null)
     {
         this.store = store;
+        laneWatch = new LaneWatch();
         this.logonAt = logonAt;
         this.masterAgentSetup = masterAgentSetup;
         codexMasterWatch = new CodexMasterWatch(masterAgentSetup?.ScriptFolder ?? Path.Combine(Path.GetTempPath(), "AgentManager", MasterAgent.PROMPT_FOLDER));
         claude = new ClaudeSource(claudeDir);
         codex = new CodexSource(codexDir);
+        antigravity = new AntigravitySource(antigravityDir);
         journal = new HubJournal(livePath);
-        AppLog.Info("hub", $"sources: claude {claudeDir} · codex {codexDir} · live snapshot {livePath ?? "off"}");
+        AppLog.Info("hub", $"sources: claude {claudeDir} · codex {codexDir} · antigravity {antigravityDir ?? "off"} · live snapshot {livePath ?? "off"}");
         TakeOverOpenWindows();
     }
 
     public HubSnapshot Current { get; private set; } = HubSnapshot.Loading;
+
+    /// <summary>Keeps the sessions the manager runs for itself in this folder off the grid.</summary>
+    public void IgnoreClaudeSessionsIn(string folder)
+    {
+        claude.IgnoredFolders.Add(folder);
+    }
 
     public ManagerSettings Settings => store.Settings;
 
@@ -162,41 +179,153 @@ public sealed class AgentHub : IDisposable
     }
 
     /// <summary>
-    /// Ctrl+Z: the newest card taken off the canvas or category box deleted, back where it was. It changes only what the canvas shows, so
-    /// an agent that has exited comes back closed and nothing is started. A Master Agent who has gone stays gone until New MASTER AGENT.
+    /// Ctrl+Z: the newest thing the user did to the grid by hand, taken back: a card taken off the canvas, a box deleted or made, a drag,
+    /// a box moved, resized, renamed or recoloured, a pin. It changes only marks and the layout, so an agent that has exited comes back
+    /// closed and nothing is started or closed. A Master Agent who has gone stays gone until New MASTER AGENT.
     /// </summary>
-    public UndoStep? BringBackLastRemoved(DateTimeOffset now)
+    public UndoStep? Undo(DateTimeOffset now)
     {
-        var running = masterAgentRunningKey;
-        var step = removals.TakeLast(r => !r.IsMasterAgent || r.Key == running);
-        if (step is DeletedCategory deleted)
+        var step = TakeApplicable(isRedo: false);
+        if (step is null)
         {
-            store.Change(data => GridUndo.BringBack(deleted, data.Canvas.Categories));
-            AppLog.Info("ui", $"category {deleted.Category.Name}: brought back with ctrl+z");
-            Refresh();
-            return deleted;
-        }
-
-        if (step is not RemovedCard card)
-        {
-            AppLog.Info("ui", "ctrl+z: nothing to bring back");
+            AppLog.Info("ui", "ctrl+z: nothing to undo");
             return null;
         }
 
+        var inverse = Perform(step, now);
+        if (inverse is not null)
+        {
+            removals.Undone(inverse);
+        }
+
+        AppLog.Info("ui", "ctrl+z: " + Describe(step, isRedo: false));
+        Refresh();
+        return step;
+    }
+
+    /// <summary>Ctrl+Shift+Z or Ctrl+Y: the newest step Ctrl+Z took back, done again, until the user does something new.</summary>
+    public UndoStep? Redo(DateTimeOffset now)
+    {
+        var step = TakeApplicable(isRedo: true);
+        if (step is null)
+        {
+            AppLog.Info("ui", "redo: nothing to redo");
+            return null;
+        }
+
+        var inverse = Perform(step, now);
+        if (inverse is not null)
+        {
+            removals.Redone(inverse);
+        }
+
+        AppLog.Info("ui", "redo: " + Describe(step, isRedo: true));
+        Refresh();
+        return step;
+    }
+
+    private UndoStep? TakeApplicable(bool isRedo)
+    {
+        // Read first and judge after: the tick takes the store's lock and then the history's, so the history's lock never waits on the store's.
+        var targets = store.Read(GridUndo.Targets.Of);
+        removals.Drop(step => step is CanvasEdit edit && !GridUndo.HasTarget(edit, targets));
+        var running = masterAgentRunningKey;
+        bool MayApply(UndoStep step) => step is not RemovedCard card || !card.IsMasterAgent || card.Key == running;
+        return isRedo ? removals.TakeLastRedo(MayApply) : removals.TakeLast(MayApply);
+    }
+
+    /// <summary>Does the step and returns the one that undoes it; null when there was nothing left to do it to.</summary>
+    private UndoStep? Perform(UndoStep step, DateTimeOffset now)
+    {
+        switch (step)
+        {
+            case RemovedCard card:
+                store.Change(data =>
+                {
+                    if (!data.Marks.TryGetValue(card.Key, out var mark))
+                    {
+                        mark = new AgentMark { FirstSeen = now, LastSeen = now };
+                        data.Marks[card.Key] = mark;
+                    }
+
+                    GridUndo.BringBack(card, mark, data.Settings.ManualOrder);
+                });
+                return new ShownCard(card.Key, card.Name);
+            case ShownCard shown:
+                var removed = Find(shown.Key) is { } agent ? GridUndo.Describe(agent, Current.Agents, store.Read(data => data.Settings.ManualOrder.IndexOf(shown.Key))) : null;
+                store.Change(data =>
+                {
+                    if (data.Marks.TryGetValue(shown.Key, out var mark))
+                    {
+                        mark.DismissedAt = now;
+                    }
+                });
+                return removed;
+            case DeletedCategory deleted:
+                CreatedCategory? created = null;
+                store.Change(data => created = GridUndo.BringBack(deleted, data.Canvas.Categories));
+                return created;
+            case CreatedCategory made:
+                DeletedCategory? taken = null;
+                store.Change(data => taken = GridUndo.TakeAway(made, data.Canvas.Categories));
+                return taken;
+            case CanvasEdit edit:
+                CanvasEdit? back = null;
+                store.Change(data => back = GridUndo.Apply(edit, data));
+                return back;
+            default:
+                return null;
+        }
+    }
+
+    public static string Describe(UndoStep step, bool isRedo)
+    {
+        return step switch
+        {
+            RemovedCard card => $"#{card.Number:00} {card.Name} brought back",
+            ShownCard card => $"{card.Name} taken off again",
+            DeletedCategory deleted => isRedo ? $"category {deleted.Category.Name} made again" : $"category {deleted.Category.Name} brought back",
+            CreatedCategory created => isRedo ? $"category {created.Name} deleted again" : $"new category {created.Name} taken away",
+            CanvasEdit edit => (isRedo ? "redone: " : "undone: ") + edit.What,
+            _ => "nothing",
+        };
+    }
+
+    /// <summary>
+    /// A hand edit of the layout, made and remembered in one store write: <paramref name="before"/> reads what the edit is about to change,
+    /// <paramref name="change"/> changes it. An edit that changed nothing (a drop where the drag started) is no step.
+    /// </summary>
+    private void EditLayout(Func<StoreData, CanvasEdit> before, Action<StoreData> change)
+    {
+        CanvasEdit? step = null;
         store.Change(data =>
         {
-            if (!data.Marks.TryGetValue(card.Key, out var mark))
-            {
-                mark = new AgentMark { FirstSeen = now, LastSeen = now };
-                data.Marks[card.Key] = mark;
-            }
-
-            GridUndo.BringBack(card, mark, data.Settings.ManualOrder);
+            var was = before(data);
+            change(data);
+            step = GridUndo.Trim(was, data);
         });
-        AppLog.Info("ui", $"#{card.Number:00} {card.Name}: brought back with ctrl+z");
-        Refresh();
-        return card;
+        if (step is not null)
+        {
+            removals.Remember(step);
+        }
     }
+
+    private static CardSpot? SpotOf(StoreData data, string key)
+    {
+        return data.Canvas.Cards.TryGetValue(key, out var point) ? new CardSpot(key, point.X, point.Y, point.Z) : null;
+    }
+
+    private static IEnumerable<CardSpot> SpotsOf(StoreData data, IEnumerable<CanvasCardMove> moves)
+    {
+        return moves.Select(move => SpotOf(data, move.Key)).OfType<CardSpot>();
+    }
+
+    private static IEnumerable<BoxShape> ShapeOf(StoreData data, string id)
+    {
+        return data.Canvas.Categories.Where(category => category.Id == id).Select(BoxShape.Of);
+    }
+
+    private static string Cards(int count) => count == 1 ? "1 card" : $"{count} cards";
 
     /// <summary>An agent that has exited can leave the shell it ran in open; closing its card closes that window too.</summary>
     private void CloseLeftoverShell(string key)
@@ -220,7 +349,19 @@ public sealed class AgentHub : IDisposable
     public void TogglePin(string key)
     {
         Act(key, "pin toggled");
-        ChangeMark(key, mark => mark.Pinned = !mark.Pinned);
+        EditLayout(
+            data => CanvasEdit.Of($"pin on {NameOf(key)} toggled", pins: [new CardPin(key, data.Marks.GetValueOrDefault(key)?.Pinned ?? false)]),
+            data =>
+            {
+                if (!data.Marks.TryGetValue(key, out var mark))
+                {
+                    mark = new AgentMark { FirstSeen = DateTimeOffset.Now, LastSeen = DateTimeOffset.Now };
+                    data.Marks[key] = mark;
+                }
+
+                mark.Pinned = !mark.Pinned;
+            });
+        Refresh();
     }
 
     public void ChangeSettings(Action<ManagerSettings> change)
@@ -251,17 +392,19 @@ public sealed class AgentHub : IDisposable
         });
     }
 
-    /// <summary>The cards a drag moved land together, and on top of everything else.</summary>
+    /// <summary>The cards a drag moved land together, and on top of everything else: one step, however many were picked.</summary>
     public void MoveCards(IReadOnlyList<CanvasCardMove> moves)
     {
-        store.Change(data =>
+        EditLayout(data => CanvasEdit.Of($"{Cards(moves.Count)} moved", cards: SpotsOf(data, moves)), data => PlaceCards(data, moves));
+    }
+
+    private static void PlaceCards(StoreData data, IReadOnlyList<CanvasCardMove> moves)
+    {
+        var top = data.Canvas.Cards.Values.Select(card => card.Z).DefaultIfEmpty(0).Max();
+        foreach (var move in moves)
         {
-            var top = data.Canvas.Cards.Values.Select(card => card.Z).DefaultIfEmpty(0).Max();
-            foreach (var move in moves)
-            {
-                data.Canvas.Cards[move.Key] = new CanvasPoint { X = move.X, Y = move.Y, Z = ++top };
-            }
-        });
+            data.Canvas.Cards[move.Key] = new CanvasPoint { X = move.X, Y = move.Y, Z = ++top };
+        }
     }
 
     public CanvasCategory AddCategory(double x, double y)
@@ -273,37 +416,58 @@ public sealed class AgentHub : IDisposable
             added.TokensSince = DateTimeOffset.Now;
             data.Canvas.Categories.Add(added);
         });
+        removals.Remember(new CreatedCategory(added!.Id, added.Name));
         AppLog.Info("ui", $"new category at {x:0},{y:0}");
-        return added!;
+        return added;
     }
 
+    /// <summary>The box and the cards it carried are one step, so one Ctrl+Z puts them all back.</summary>
     public void MoveCategory(string id, double x, double y, IReadOnlyList<CanvasCardMove> carried)
     {
-        ChangeCategory(id, category => (category.X, category.Y) = (x, y));
-        if (carried.Count > 0)
-        {
-            MoveCards(carried);
-        }
+        EditLayout(
+            data => CanvasEdit.Of(carried.Count > 0 ? $"box and {Cards(carried.Count)} moved" : "box moved", cards: SpotsOf(data, carried), boxes: ShapeOf(data, id)),
+            data =>
+            {
+                ChangeCategory(data, id, category => (category.X, category.Y) = (x, y));
+                if (carried.Count > 0)
+                {
+                    PlaceCards(data, carried);
+                }
+            });
     }
 
     public void ResizeCategory(string id, double width, double height)
     {
-        ChangeCategory(id, category => (category.Width, category.Height) = (width, height));
+        EditLayout(data => CanvasEdit.Of("box resized", boxes: ShapeOf(data, id)), data => ChangeCategory(data, id, category => (category.Width, category.Height) = (width, height)));
     }
 
+    /// <summary>Naming a box just made is part of making it, so Ctrl+Z on it takes the new box away in one press; a later rename is its own step.</summary>
     public void RenameCategory(string id, string? typed)
     {
-        ChangeCategory(id, category => category.Name = CanvasLayout.CleanCategoryName(typed, category.Name));
+        if (store.Read(data => data.Canvas.Categories.FirstOrDefault(category => category.Id == id)?.Name) is not { } named)
+        {
+            return;
+        }
+
+        var name = CanvasLayout.CleanCategoryName(typed, named);
+        var isFirstNaming = removals.ReplaceNewest(step => step is CreatedCategory { IsNamed: false } created && created.Id == id ? created with { Name = name, IsNamed = true } : null);
+        if (isFirstNaming)
+        {
+            store.Change(data => ChangeCategory(data, id, category => category.Name = name));
+            return;
+        }
+
+        EditLayout(data => CanvasEdit.Of("box renamed", boxes: ShapeOf(data, id)), data => ChangeCategory(data, id, category => category.Name = CanvasLayout.CleanCategoryName(typed, category.Name)));
     }
 
     public void RecolourCategory(string id, string colour)
     {
-        ChangeCategory(id, category => category.Colour = colour);
+        EditLayout(data => CanvasEdit.Of("box recoloured", boxes: ShapeOf(data, id)), data => ChangeCategory(data, id, category => category.Colour = colour));
     }
 
     public void ResetCategoryTokens(string id)
     {
-        ChangeCategory(id, category => CanvasLayout.ResetTokens(category, DateTimeOffset.Now));
+        store.Change(data => ChangeCategory(data, id, category => CanvasLayout.ResetTokens(category, DateTimeOffset.Now)));
         AppLog.Info("ui", "category tokens reset");
     }
 
@@ -327,15 +491,12 @@ public sealed class AgentHub : IDisposable
         }
     }
 
-    private void ChangeCategory(string id, Action<CanvasCategory> change)
+    private static void ChangeCategory(StoreData data, string id, Action<CanvasCategory> change)
     {
-        store.Change(data =>
+        if (data.Canvas.Categories.FirstOrDefault(category => category.Id == id) is { } category)
         {
-            if (data.Canvas.Categories.FirstOrDefault(category => category.Id == id) is { } category)
-            {
-                change(category);
-            }
-        });
+            change(category);
+        }
     }
 
     /// <summary>Starts a new Claude or Codex in a new terminal window in <paramref name="cwd"/>; its card appears at <paramref name="at"/> when one is given.</summary>
@@ -538,10 +699,10 @@ public sealed class AgentHub : IDisposable
             return;
         }
 
-        var (isSent, how) = ConsoleInput.Type(pid, command);
+        var (isSent, how) = ConsoleInput.Attached(pid, console => PromptTyping.TypeIfEmpty(agent.Kind, command, console, Thread.Sleep), why => (false, why));
         if (isSent)
         {
-            AppLog.Info(LOG_AREA, $"{command}: {how}");
+            AppLog.Info(LOG_AREA, $"{command}: {how} (pid {pid})");
             store.Change(data => MasterAgent.StartupCommandTyped(data.MasterAgent, agent.SessionId, command));
             return;
         }
@@ -640,8 +801,8 @@ public sealed class AgentHub : IDisposable
     }
 
     /// <summary>
-    /// A Codex thread only the daemon holds has no window to ask, and a card that cannot be closed would be stuck on the grid, so the
-    /// card goes.
+    /// A Codex thread only the daemon holds has no window to ask, and a card that could not be closed is what the user was left with
+    /// ("close failed: no process id known"), so the card goes.
     /// </summary>
     private RaiseResult CloseCardWithNoWindow(string key)
     {
@@ -664,26 +825,82 @@ public sealed class AgentHub : IDisposable
         return result;
     }
 
-    public void Resume(string key)
+    public string? PersistenceWarning => store.PersistenceWarning;
+
+    public bool IsResuming(string key) => resumes.IsStarting(key, DateTimeOffset.UtcNow);
+
+    public DeliveryResult Resume(string key)
     {
         var agent = Find(key);
-        if (agent is null)
+        return agent is null
+            ? new DeliveryResult(key, NameOf(key), false, "its card has gone")
+            : Resume(SessionRestore.Record(agent));
+    }
+
+    private DeliveryResult Resume(OpenWindowRecord window)
+    {
+        if (window.ResumeCommand.Length == 0)
         {
-            return;
+            return new DeliveryResult(window.Key, window.Name, false, "this window has no conversation to resume");
         }
 
-        Act(key, $"resume: {agent.ResumeCommand} in {agent.Cwd}");
         try
         {
-            Launcher.RunInTerminal(agent.ResumeCommand, agent.Cwd, agent.Name);
+            if (!resumes.TryStart(window.Key, DateTimeOffset.UtcNow, () => HasResumeWindow(window),
+                    () => Launcher.RunInTerminal(window.ResumeCommand, window.Cwd, window.Name)))
+            {
+                return new DeliveryResult(window.Key, window.Name, false, "already running or opening");
+            }
         }
         catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
             AppLog.Error("ui", "resume could not start a terminal", exception);
-            throw;
+            return new DeliveryResult(window.Key, window.Name, false, exception.Message);
         }
 
-        ChangeMark(key, mark => mark.DismissedAt = null);
+        Act(window.Key, $"resume: {window.ResumeCommand} in {window.Cwd}");
+        ChangeMark(window.Key, mark => mark.DismissedAt = null);
+        return new DeliveryResult(window.Key, window.Name, true, window.ResumeCommand);
+    }
+
+    private bool HasResumeWindow(OpenWindowRecord window)
+    {
+        if (Current.IsLoading || Find(window.Key)?.IsAlive == true || relaunchingSessions.Contains(window.Key))
+        {
+            return true;
+        }
+
+        // A CLI waiting at a startup dialog may have no registry entry yet. Check its actual resume argument.
+        var processes = ProcessTable.Capture();
+        var session = window.Key[(window.Key.IndexOf(':') + 1)..];
+        var exe = window.Kind switch
+        {
+            AgentKind.Claude => "claude.exe",
+            AgentKind.Antigravity => AntigravityWindows.EXE,
+            _ => "codex.exe",
+        };
+        foreach (var process in processes.Named(exe))
+        {
+            if (Current.Agents.Any(a => a.IsAlive && a.Pid == process.Pid && a.Key != window.Key && a.HasPrompt))
+            {
+                continue;
+            }
+
+            var command = processes.CommandLine(process.Pid);
+            var isResuming = window.Kind switch
+            {
+                AgentKind.Codex => CodexWindows.ResumeArguments(command)?.Contains(session, StringComparer.OrdinalIgnoreCase) == true,
+                AgentKind.Antigravity => string.Equals(AntigravityWindows.ConversationOf(command), session, StringComparison.OrdinalIgnoreCase),
+                _ => command is not null && System.Text.RegularExpressions.Regex.IsMatch(command,
+                        @"(?:^|\s)--resume\s+""?" + System.Text.RegularExpressions.Regex.Escape(session) + @"""?(?:\s|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase),
+            };
+            if (isResuming)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public IReadOnlyList<DeliveryPlan> PlanDelivery(IEnumerable<string> keys)
@@ -720,6 +937,47 @@ public sealed class AgentHub : IDisposable
         }
 
         return ConsoleInput.Attached(pid, console => Composer.Read(agent.Kind, console.ReadScreen()), _ => new ComposerReading(ComposerState.NotShowing));
+    }
+
+    public bool IsLaunchingEditor => Volatile.Read(ref launchingEditor) == 1;
+
+    /// <summary>The header's editor button (<see cref="EditorLaunch"/>); minutes long, so call it off the UI thread. One launch at a time.</summary>
+    public EditorLaunchResult LaunchEditor(string stateDir)
+    {
+        if (Interlocked.Exchange(ref launchingEditor, 1) == 1)
+        {
+            return new EditorLaunchResult(false, "the editor is already starting");
+        }
+
+        try
+        {
+            AppLog.Info("ui", $"editor: launching for {stateDir}");
+            using var manager = Process.GetCurrentProcess();
+            var result = EditorLaunch.Run(stateDir, manager.Id, manager.StartTime.ToUniversalTime().Ticks, RunCommand);
+            AppLog.Info("ui", "editor: " + result.How);
+            return result;
+        }
+        finally
+        {
+            Volatile.Write(ref launchingEditor, 0);
+            Changed?.Invoke();
+        }
+    }
+
+    public void DismissProgress(string key)
+    {
+        laneWatch.Dismiss(key);
+        Changed?.Invoke();
+    }
+
+    private bool IsUsersHold(string stateDir)
+    {
+        return Current.Orchestrators.FirstOrDefault(o => o.StateDir == stateDir)?.HoldOn == true;
+    }
+
+    private static CommandResult RunCommand(string command, IReadOnlyList<string> arguments, string? cwd, TimeSpan timeout)
+    {
+        return CommandRunner.Run(command, arguments, cwd, timeout);
     }
 
     /// <summary>Types <c>/rename</c> into the agent's console (see <see cref="AgentRename.Run"/>); slow, so call it off the UI thread.</summary>
@@ -781,7 +1039,7 @@ public sealed class AgentHub : IDisposable
     {
         var live = Current.Agents.Where(a => a.IsAlive).Select(a => a.Key).ToHashSet();
         var relaunching = relaunchingSessions;
-        return store.Read(data => data.PendingRestore.Where(w => !live.Contains(w.Key) && !relaunching.Contains(w.Key)).ToList());
+        return store.Read(data => data.PendingRestore.Where(w => !live.Contains(w.Key) && !relaunching.Contains(w.Key) && !IsResuming(w.Key)).ToList());
     }
 
     public async Task<IReadOnlyList<DeliveryResult>> RestoreAsync(IReadOnlyList<string> keys)
@@ -793,22 +1051,14 @@ public sealed class AgentHub : IDisposable
             .ToList();
         foreach (var window in chosen)
         {
-            try
-            {
-                Launcher.RunInTerminal(window.ResumeCommand, window.Cwd, window.Name);
-                ChangeMark(window.Key, mark => mark.DismissedAt = null);
-                results.Add(new DeliveryResult(window.Key, window.Name, true, $"{window.ResumeCommand} in {window.Cwd}"));
-            }
-            catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
-            {
-                results.Add(new DeliveryResult(window.Key, window.Name, false, exception.Message));
-            }
-
+            results.Add(Resume(window));
             AppLog.Info("ui", $"restore {window.Name}: {results[^1].How}");
             await Task.Delay(RESTORE_STAGGER);
         }
 
-        DismissRestore($"restored {results.Count(r => r.IsSent)} of {chosen.Count} chosen");
+        // Keep launched rows until the scanner confirms them; failed starts are available to retry.
+        var skipped = pending.Where(window => !keys.Contains(window.Key)).Select(window => window.Key).ToHashSet();
+        store.ChangeIf(data => data.PendingRestore.RemoveAll(window => skipped.Contains(window.Key)) > 0);
         return results;
     }
 
@@ -838,7 +1088,7 @@ public sealed class AgentHub : IDisposable
             var isNewSession = SessionRestore.IsEarlierLogon(saved.LogonAt, logonAt);
             if (isNewSession && saved.Windows.Count > 0)
             {
-                data.PendingRestore = saved.Windows.ToList();
+                data.PendingRestore = SessionRestore.AfterRestart(saved.Windows, data.PendingRestore);
                 AppLog.Info("hub", $"{saved.Windows.Count} agent windows were open when the manager last ran in an earlier Windows session (logon {saved.LogonAt:yyyy-MM-dd HH:mm}, saved {saved.SavedAt:yyyy-MM-dd HH:mm}): offering to restore them");
             }
 
@@ -953,12 +1203,14 @@ public sealed class AgentHub : IDisposable
         Phase("claude");
         codex.Poll(processes, chat, store, NameOf, now);
         Phase("codex");
+        antigravity.Poll(processes, chat, store, NameOf, now);
+        Phase("antigravity");
         foreach (var (newKey, oldKey) in claude.TakeReplacements().Concat(codex.TakeReplacements()))
         {
             Continue(newKey, oldKey, now);
         }
 
-        var raw = claude.Snapshots(now).Concat(codex.Snapshots(now)).ToList();
+        var raw = claude.Snapshots(now).Concat(codex.Snapshots(now)).Concat(antigravity.Snapshots(now)).ToList();
         SettleCloses(raw, processes, now);
         SettleMasterAgent(raw, now);
         DiscoverOrchestrators(raw);
@@ -972,6 +1224,7 @@ public sealed class AgentHub : IDisposable
         var nextNames = new Dictionary<string, string>();
         claude.CollectNames(nextNames);
         codex.CollectNames(nextNames);
+        antigravity.CollectNames(nextNames);
         MapOwners(raw, nextNames);
         MapBridgeMembers(raw, nextNames);
         inboxOwners = agentOwners.Where(o => !hooklessClaudes.Contains(o.Key)).ToDictionary(o => o.Key, o => o.Value);
@@ -982,12 +1235,17 @@ public sealed class AgentHub : IDisposable
         channelNames = ChannelNames(raw);
 
         var resolved = ResolveChat();
-        var agents = Decorate(raw, now, resolved);
+        var agents = Decorate(raw, now, resolved, processes);
         RecordOpenWindows(agents, now);
         ObserveCategoryTokens(agents, now);
         var views = orchestrators.Values.Select(o => o.View(now, NameOf)).Where(v => v is not null).Cast<OrchestratorView>().ToArray();
         var error = orchestrators.Values.Select(o => o.Error).FirstOrDefault(e => e is not null);
-        Current = new HubSnapshot(now, false, agents, resolved, views, error, ObserveStats(raw, now));
+        var progress = laneWatch.Observe(views, now);
+        Phase("lanes");
+        Current = new HubSnapshot(now, false, agents, resolved, views, error, ObserveStats(raw, now), progress);
+        var liveKeys = raw.Where(a => a.IsAlive).Select(a => a.Key).ToHashSet();
+        resumes.Observe(liveKeys, now);
+        store.ChangeIf(data => data.PendingRestore.RemoveAll(window => liveKeys.Contains(window.Key)) > 0);
         Phase("snapshot");
         Changed?.Invoke();
         journal.Observe(Current, clock.Elapsed, phases);
@@ -1005,7 +1263,7 @@ public sealed class AgentHub : IDisposable
         }
     }
 
-    private List<AgentSnapshot> Decorate(List<AgentSnapshot> raw, DateTimeOffset now, IReadOnlyList<ChatMessage> resolved)
+    private List<AgentSnapshot> Decorate(List<AgentSnapshot> raw, DateTimeOffset now, IReadOnlyList<ChatMessage> resolved, ProcessTable processes)
     {
         var byChannel = resolved.Where(m => m.Channel == ChatChannel.Orchestrator && m.Topic is not null).ToLookup(m => m.Topic!);
         var rawByKey = raw.GroupBy(a => a.Key).ToDictionary(g => g.Key, g => g.First());
@@ -1015,6 +1273,7 @@ public sealed class AgentHub : IDisposable
         var closedAstras = new List<string>();
         var marks = store.Read(data => data.Marks.ToDictionary(m => m.Key, m => m.Value));
         var masterAgentKey = store.Read(data => MasterAgent.KeyOf(data.MasterAgent));
+        var shown = new List<(AgentSnapshot Agent, AgentMark? Mark, bool IsMasterAgent)>();
         foreach (var agent in raw)
         {
             var isMasterAgent = agent.Key == masterAgentKey;
@@ -1040,20 +1299,28 @@ public sealed class AgentHub : IDisposable
             var lane = LaneOf(agent, now);
             var (rate, _) = rates.Sample(agent.Key, agent.Tokens.Total + agent.SubagentTokens, now);
             var decorated = agent with { Lane = lane, TokenRate = rate, Bridges = BridgesOf(agent, byChannel, rawByKey, now), IsClosing = mark?.ClosingAt is not null, ClosingSince = mark?.ClosingAt };
-            var verdict = StateClassifier.Classify(decorated, mark?.ReadAt);
+            shown.Add((decorated, mark, isMasterAgent));
+        }
+
+        var marksByKey = shown.GroupBy(s => s.Agent.Key).ToDictionary(g => g.Key, g => g.First().Mark);
+        var classified = StateClassifier.ClassifyAll(shown.Select(s => s.Agent).ToList(), a => marksByKey.GetValueOrDefault(a.Key)?.ReadAt);
+        for (var i = 0; i < shown.Count; i++)
+        {
+            var (decorated, verdict) = classified[i];
+            var (agent, mark, isMasterAgent) = shown[i];
             visible.Add(decorated with { Name = isMasterAgent ? MasterAgent.NAME : agent.Name, IsMasterAgent = isMasterAgent, State = verdict.State, StateReason = verdict.Reason, IsRead = verdict.IsRead, Pinned = mark?.Pinned == true, Number = mark?.Number ?? 0 });
         }
 
         rates.Forget(visible.Select(a => a.Key));
         removals.Forget(visible.Where(a => !a.IsClosing).Select(a => a.Key).Concat(closedAstras));
-        Number(visible, now);
+        Number(visible, raw.Where(a => closedAstras.Contains(a.Key)).ToList(), now, processes);
         var numbered = visible.Select(a => a with { Number = store.Find(a.Key)?.Number ?? a.Number });
         var order = store.Read(data => data.Settings.ManualOrder.Select((key, index) => (key, index)).GroupBy(p => p.key).ToDictionary(g => g.Key, g => g.First().index));
         var ordered = numbered.OrderByDescending(a => a.Pinned).ThenBy(a => order.GetValueOrDefault(a.Key, int.MaxValue)).ThenBy(a => a.Number);
         return ordered.ToList();
     }
 
-    private void Number(List<AgentSnapshot> visible, DateTimeOffset now)
+    private void Number(List<AgentSnapshot> visible, List<AgentSnapshot> closedAstras, DateTimeOffset now, ProcessTable processes)
     {
         store.ChangeIf(data =>
         {
@@ -1094,7 +1361,7 @@ public sealed class AgentHub : IDisposable
                 changed = true;
             }
 
-            changed |= PlaceNewCards(data.Canvas, visible, data.Settings.ManualOrder, now);
+            changed |= PlaceNewCards(data.Canvas, visible, closedAstras, data.Settings.ManualOrder, now, processes);
 
             var forgotten = data.Settings.ManualOrder.RemoveAll(key => !data.Marks.ContainsKey(key));
             changed |= forgotten > 0;
@@ -1124,10 +1391,11 @@ public sealed class AgentHub : IDisposable
     }
 
     /// <summary>In arrival order, so the first opening of the canvas lays the existing cards out as the grid had them.</summary>
-    private bool PlaceNewCards(CanvasState canvas, List<AgentSnapshot> visible, List<string> arrivalOrder, DateTimeOffset now)
+    private bool PlaceNewCards(CanvasState canvas, List<AgentSnapshot> visible, List<AgentSnapshot> closedAstras, List<string> arrivalOrder, DateTimeOffset now, ProcessTable processes)
     {
         var isLifted = CanvasLayout.LiftDocked(canvas, visible);
         var hasDock = visible.Any(CanvasLayout.IsDocked);
+        var shownKeys = visible.Select(a => a.Key).ToHashSet();
         var unplaced = visible.Where(a => !CanvasLayout.IsDocked(a) && !canvas.Cards.ContainsKey(a.Key)).OrderBy(a => arrivalOrder.IndexOf(a.Key)).ToList();
         foreach (var agent in unplaced)
         {
@@ -1138,11 +1406,51 @@ public sealed class AgentHub : IDisposable
                 continue;
             }
 
+            var category = CanvasLayout.DispatchCategory(agent, processes.CommandLine);
+            if (category is not null)
+            {
+                var position = CanvasLayout.SpotInCategory(canvas, category, hasDock, shownKeys);
+                canvas.Cards[agent.Key] = new CanvasPoint { X = position.X, Y = position.Y, Z = z };
+                continue;
+            }
+
+            if (CanvasLayout.BridgeChannel(agent, processes.CommandLine) is { } channel)
+            {
+                var formers = closedAstras.Where(a => CanvasLayout.BridgeChannel(a, processes.CommandLine) == channel).OrderByDescending(a => a.LastEventAt).Select(a => a.Key).ToList();
+                if (CanvasLayout.SpotForBridge(canvas, agent.Key, formers, BridgePartners(channel, agent.Key, visible, formers), shownKeys) is { } bridged)
+                {
+                    canvas.Cards[agent.Key] = new CanvasPoint { X = bridged.X, Y = bridged.Y, Z = z };
+                    AppLog.Info("agent", $"{agent.Name}: a bridge on {channel}, so its card spawns by its partner or its last Astra, at {bridged.X:0},{bridged.Y:0}");
+                    continue;
+                }
+            }
+
             var (x, y) = !agent.IsMasterAgent && TakeSpawnSpot(agent.Kind, now) is { } spot ? (spot.X, spot.Y) : CanvasLayout.SpotForNewCard(canvas, hasDock);
             canvas.Cards[agent.Key] = new CanvasPoint { X = x, Y = y, Z = z };
         }
 
         return isLifted || unplaced.Count > 0;
+    }
+
+    /// <summary>
+    /// Who a new Astra on <paramref name="channel"/> works with, newest poster on the channel first, then its other members, then the
+    /// cards whose own commands used the channel: astra.py opens the window after the brief is posted, so all three are known before
+    /// the window's card. The last is the one a dispatched worker reaches: its <c>--as work-...</c> owner records no session or kind, so
+    /// neither <see cref="MapOwners"/> nor <see cref="MapBridgeMembers"/> ties it to a card. Astras on the channel are left out by owner
+    /// and by card, since on --again the Astra owner can still map to the closed thread.
+    /// </summary>
+    private List<string> BridgePartners(string channel, string key, List<AgentSnapshot> visible, List<string> formerAstras)
+    {
+        var astraOwner = Transcripts.BridgeRules.AstraOwnerOf(channel);
+        var astras = formerAstras.Append(key).Append(ownerAgents.GetValueOrDefault(OrchestratorReader.OWNER_PREFIX + astraOwner)).OfType<string>().ToHashSet();
+        var shown = visible.Select(a => a.Key).ToHashSet();
+        var posters = resolvedChat.Where(m => m.Channel == ChatChannel.Orchestrator && m.Topic == channel && m.FromKey is not null).OrderByDescending(m => m.At).Select(m => m.FromKey!);
+        var members = orchestrators.Values.SelectMany(r => r.Channels.GetValueOrDefault(channel) ?? [])
+            .Where(owner => owner != astraOwner && !Transcripts.BridgeRules.IsSharedCodexOwner(owner))
+            .Select(owner => ownerAgents.GetValueOrDefault(OrchestratorReader.OWNER_PREFIX + owner))
+            .OfType<string>();
+        var users = visible.Where(a => a.BridgeChannels.Contains(channel) && CanvasLayout.BridgeChannel(a, _ => null) != channel).OrderByDescending(a => a.LastEventAt).Select(a => a.Key);
+        return posters.Concat(members).Concat(users).Where(k => !astras.Contains(k) && shown.Contains(k)).Distinct().ToList();
     }
 
     private CanvasCardSpot? TakeSpawnSpot(AgentKind kind, DateTimeOffset now)
@@ -1236,6 +1544,7 @@ public sealed class AgentHub : IDisposable
     private void Continue(string newKey, string oldKey, DateTimeOffset now)
     {
         removals.Forget([oldKey]);
+        removals.Rekey(oldKey, newKey);
         store.Change(data =>
         {
             MasterAgent.HandOn(data.MasterAgent, oldKey, newKey);
@@ -1280,7 +1589,7 @@ public sealed class AgentHub : IDisposable
         {
             foreach (var (channel, members) in reader.Channels)
             {
-                if (!members.Any(owners.Contains))
+                if (!members.Any(owners.Contains) || Transcripts.BridgeRules.MailboxOwner(channel, members) is not null)
                 {
                     continue;
                 }
@@ -1288,6 +1597,8 @@ public sealed class AgentHub : IDisposable
                 var messages = byChannel[channel].ToList();
                 var last = messages.LastOrDefault();
                 var isListening = agent.ListeningOn is { } listening && (listening == channel || listening == Transcripts.BridgeRules.ANY_CHANNEL);
+                var unread = reader.Unread.Where(m => m.Work == channel).ToList();
+                var forMe = unread.Where(m => owners.Contains(m.Owner) && m.SenderOwner is { } sender && members.Contains(sender) && !owners.Contains(sender)).MaxBy(m => m.At);
                 var peers = members.Where(m => !owners.Contains(m)).Select(owner =>
                 {
                     var ownerKey = OrchestratorReader.OWNER_PREFIX + owner;
@@ -1297,9 +1608,15 @@ public sealed class AgentHub : IDisposable
                     var peer = (isCodexOwner ? CodexThreadOn(channel, agent, agents) : null) ?? mapped;
                     var isLiveOwner = reader.Feed?.Agents.Any(a => a.Owner == owner) == true;
                     var name = Transcripts.BridgeRules.PeerName(owner, peer?.Model, peer?.Name, NameOf(ownerKey));
-                    return new BridgePeer(name, peer?.IsAlive ?? isLiveOwner, peer?.Key);
+                    var isWorking = peer is { IsAlive: true } && ((peer.IsWorking && !peer.IsWaitingOnBridge) || peer.RunningSubagents > 0);
+                    var notRead = unread.Where(m => m.Owner == owner && m.SenderOwner is { } sender && owners.Contains(sender)).Select(m => (DateTimeOffset?)m.At).Max();
+                    return new BridgePeer(name, peer?.IsAlive ?? isLiveOwner, peer?.Key, isWorking, owner, notRead);
                 }).GroupBy(p => p.Name).Select(g => g.OrderByDescending(p => p.IsAlive).First()).ToList();
-                bridges.Add(new BridgeInfo(channel, peers, messages.Count, last?.At, last?.From, isListening, last?.FromKey));
+                var forMeFrom = forMe?.SenderName ?? (forMe?.SenderOwner is { } from ? NameOf(OrchestratorReader.OWNER_PREFIX + from) : null);
+                var worksForPartner = owners.Contains(Transcripts.BridgeRules.AstraOwnerOf(channel));
+                var partnerKeys = members.Where(m => !owners.Contains(m)).Select(m => ownerAgents.GetValueOrDefault(OrchestratorReader.OWNER_PREFIX + m) ?? OrchestratorReader.OWNER_PREFIX + m).Where(key => key != agent.Key).ToHashSet();
+                var partnerPost = messages.Where(m => m.FromKey is { } sender && partnerKeys.Contains(sender)).MaxBy(m => m.At);
+                bridges.Add(new BridgeInfo(channel, peers, messages.Count, last?.At, last?.From, isListening, last?.FromKey, forMe?.At, forMeFrom, worksForPartner, partnerPost?.At, partnerPost?.From));
             }
         }
 
@@ -1429,6 +1746,12 @@ public sealed class AgentHub : IDisposable
 
                     ownerAgents[ownerKey] = match.Key;
                     nextNames[ownerKey] = match.Name;
+                    var isOwnName = owner.StartsWith(Transcripts.BridgeRules.NAMED_OWNER, StringComparison.Ordinal);
+                    var hasOwnOwner = agentOwners.TryGetValue(match.Key, out var linked) && !Transcripts.BridgeRules.IsSharedCodexOwner(linked.Owner);
+                    if (isOwnName && !hasOwnOwner)
+                    {
+                        agentOwners[match.Key] = (reader, owner);
+                    }
                 }
             }
         }
@@ -1573,9 +1896,15 @@ public sealed class AgentHub : IDisposable
         return channels;
     }
 
-    private ChatMessage ResolveBridgePost(ChatMessage message, Dictionary<string, string> members)
+    private ChatMessage ResolveBridgePost(ChatMessage message, string channel, Dictionary<string, string> members)
     {
         var sender = message.FromKey is { } key && key.StartsWith(OrchestratorReader.OWNER_PREFIX, StringComparison.Ordinal) ? key[OrchestratorReader.OWNER_PREFIX.Length..] : null;
+        // A post into a mailbox reaches its owner, not everyone else who has ever written to it ("EVERYONE (12)" on the Master Agent's).
+        if (Transcripts.BridgeRules.MailboxOwner(channel, members.Keys) is { } mailbox && mailbox != sender)
+        {
+            members = members.Where(m => m.Key == mailbox || m.Key == sender).ToDictionary(m => m.Key, m => m.Value);
+        }
+
         var fromKey = message.FromKey is not null ? ownerAgents.GetValueOrDefault(message.FromKey) ?? message.FromKey : null;
         var from = sender is not null && members.TryGetValue(sender, out var senderName) ? senderName : names.GetValueOrDefault(fromKey ?? "") ?? message.From;
         var others = members.Keys.Where(m => m != sender).ToList();
@@ -1587,7 +1916,7 @@ public sealed class AgentHub : IDisposable
     {
         if (message.Channel == ChatChannel.Orchestrator && message.Topic is { } channel && channelNames.TryGetValue(channel, out var members))
         {
-            return ResolveBridgePost(message, members);
+            return ResolveBridgePost(message, channel, members);
         }
 
         var fromKey = message.FromKey is not null ? ownerAgents.GetValueOrDefault(message.FromKey) ?? message.FromKey : null;

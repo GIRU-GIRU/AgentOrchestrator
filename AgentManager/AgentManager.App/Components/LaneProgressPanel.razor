@@ -1,0 +1,71 @@
+@using AgentManager.Core.Orchestration
+
+@* The build and sync display under the header: big and short on purpose, so a build or a sync is the first thing seen and
+   read at a glance. Blue for a build and purple for a sync (the lane's colour, as a card holding a Sync grant), green when it worked, red when
+   it failed, with the one line that says why. Its stripes loop, so fx.stepLoops steps them. *@
+@foreach (var item in Items)
+{
+    var look = item.Outcome switch
+    {
+        ProgressOutcome.Succeeded => "laneprog-ok",
+        ProgressOutcome.Failed => "laneprog-fail",
+        _ => item.Kind == ProgressKind.Build ? "laneprog-build" : "laneprog-sync",
+    };
+    var isRunning = item.Outcome == ProgressOutcome.Running;
+    var fill = item.Outcome == ProgressOutcome.Succeeded || !item.HasCount ? 1 : item.Fraction;
+    <div class="laneprog @look @(isRunning && !item.HasCount ? "laneprog-unknown" : "")" @key="item.Key" title="@Tooltip(item)">
+        <div class="laneprog-head">
+            <span class="laneprog-kind">@Heading(item)</span>
+            <span class="spacer"></span>
+            @if (isRunning && item.Left(Now) is { } left)
+            {
+                <span class="laneprog-time">@Ascii.Duration(left) left</span>
+            }
+            @if (isRunning && item.HasCount)
+            {
+                <span class="laneprog-pct">@((int)Math.Floor(item.Fraction * 100))%</span>
+            }
+            @if (!isRunning)
+            {
+                <button class="laneprog-close" title="Hide this" @onclick="() => OnDismiss.InvokeAsync(item.Key)" @onclick:stopPropagation="true">✕</button>
+            }
+        </div>
+        <div class="laneprog-track">
+            <div class="laneprog-fill" style="width: @((fill * 100).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture))%"></div>
+        </div>
+        @if (item.Outcome == ProgressOutcome.Failed && !string.IsNullOrEmpty(item.Detail))
+        {
+            <div class="laneprog-current">@item.Detail</div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<LaneProgress> Items { get; set; } = [];
+
+    [Parameter]
+    public DateTimeOffset Now { get; set; }
+
+    [Parameter]
+    public EventCallback<string> OnDismiss { get; set; }
+
+    private static string Heading(LaneProgress item)
+    {
+        var noun = item.Kind == ProgressKind.Build ? "BUILD" : "SYNC";
+        return item.Outcome switch
+        {
+            ProgressOutcome.Succeeded => $"✓ {noun} DONE",
+            ProgressOutcome.Failed => $"✕ {noun} FAILED",
+            _ => item.Kind == ProgressKind.Build ? "⚙ BUILDING" : "⇣ SYNCING",
+        };
+    }
+
+    /// <summary>The rest, on hover only: what, who, the count and the file it is on.</summary>
+    private static string Tooltip(LaneProgress item)
+    {
+        var count = item.HasCount ? $" · {item.Done} / {item.Total} {(item.Kind == ProgressKind.Build ? "actions" : "files")}" : "";
+        var by = string.IsNullOrEmpty(item.By) ? "" : " · by " + item.By;
+        return item.What + by + count + (item.Current is { Length: > 0 } current ? " · " + current : "");
+    }
+}

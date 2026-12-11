@@ -4,7 +4,7 @@ namespace AgentManager.Tests;
 
 public sealed class LogTests
 {
-    /// <summary>A screenshot run beside the user's copy shares the day's log, so each appends: writing from its own offset would erase the other's lines.</summary>
+    /// <summary>A screenshot run beside the user's copy shares the day's log; each wrote from its own offset and erased the other's lines.</summary>
     [Fact]
     public void LinesFromAnotherWriterSurvive()
     {

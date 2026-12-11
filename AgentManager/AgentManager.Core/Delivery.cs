@@ -18,6 +18,9 @@ public static class Delivery
 {
     public const string CONSOLE_SURFACE = "CLI";
 
+    /// <summary>Nobody has looked at the Antigravity CLI's input box yet, so the manager types nothing into a Neon window.</summary>
+    public const string NOT_FOR_NEON = "typing into a Neon (agy) window is not built: its input box has not been read yet, so nothing is typed into it";
+
     /// <summary>
     /// Typing into the agent's own console makes it the user's prompt. An open permission or question dialog would take
     /// the keys as its answer, so that agent is skipped. An agent with no console (desktop app, IDE) gets it through the
@@ -34,6 +37,11 @@ public static class Delivery
         if (agent.PendingQuestion || agent.WaitingFor is not null)
         {
             return new(agent.Key, agent.Name, DeliveryRoute.Skip, "a dialog is open in it, and typing would answer it");
+        }
+
+        if (agent.Kind == AgentKind.Antigravity)
+        {
+            return new(agent.Key, agent.Name, DeliveryRoute.Skip, NOT_FOR_NEON);
         }
 
         if (agent.Pid is not null && agent.Surface == CONSOLE_SURFACE)

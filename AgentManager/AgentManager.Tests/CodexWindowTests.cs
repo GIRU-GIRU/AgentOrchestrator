@@ -8,20 +8,20 @@ public sealed class CodexWindowTests
 {
     private static readonly DateTimeOffset DAY = new(2026, 11, 1, 0, 0, 0, TimeSpan.Zero);
 
-    private static readonly ProcessEntry EXPLORER = new(5348, 2824, "explorer.exe");
+    private static readonly ProcessEntry EXPLORER = new(1000, 4, "explorer.exe");
 
-    private static readonly ProcessEntry FIRST_WINDOW = new(40304, 5348, "codex.exe");
+    private static readonly ProcessEntry FIRST_WINDOW = new(1600, 1000, "codex.exe");
 
-    private static readonly ProcessEntry DAEMON = new(41620, 40304, "codex.exe");
+    private static readonly ProcessEntry DAEMON = new(1700, 1600, "codex.exe");
 
-    private static readonly ProcessEntry DAEMON_HELPER = new(16188, 40304, "codex.exe");
+    private static readonly ProcessEntry DAEMON_HELPER = new(1100, 1600, "codex.exe");
 
-    private static readonly ProcessEntry SECOND_WINDOW = new(39868, 5348, "codex.exe");
+    private static readonly ProcessEntry SECOND_WINDOW = new(1500, 1000, "codex.exe");
 
     private static readonly (int Pid, DateTimeOffset Start)[] WINDOWS =
     [
-        (40304, DAY.AddHours(16).AddMinutes(8).AddSeconds(13)),
-        (39868, DAY.AddHours(21).AddMinutes(19).AddSeconds(31)),
+        (1600, DAY.AddHours(16).AddMinutes(8).AddSeconds(13)),
+        (1500, DAY.AddHours(21).AddMinutes(19).AddSeconds(31)),
     ];
 
     private static ProcessEntry? Get(int pid)
@@ -34,7 +34,7 @@ public sealed class CodexWindowTests
     {
         var daemons = CodexWindows.Daemons([FIRST_WINDOW, DAEMON, DAEMON_HELPER, SECOND_WINDOW], Get, null);
 
-        Assert.Equal([16188, 41620], daemons.Order());
+        Assert.Equal([1100, 1700], daemons.Order());
     }
 
     private static readonly DateTimeOffset CHECKED = new(2026, 11, 9, 22, 0, 0, TimeSpan.Zero);
@@ -149,8 +149,8 @@ public sealed class CodexWindowTests
     {
         var orphan = DAEMON with { ParentPid = 1 };
 
-        Assert.Contains(41620, CodexWindows.Daemons([orphan, SECOND_WINDOW], Get, 41620));
-        Assert.DoesNotContain(41620, CodexWindows.Daemons([orphan, SECOND_WINDOW], Get, null));
+        Assert.Contains(1700, CodexWindows.Daemons([orphan, SECOND_WINDOW], Get, 1700));
+        Assert.DoesNotContain(1700, CodexWindows.Daemons([orphan, SECOND_WINDOW], Get, null));
     }
 
     [Fact]
@@ -159,33 +159,33 @@ public sealed class CodexWindowTests
         var astra = DAY.AddHours(16).AddMinutes(8).AddSeconds(17.78);
         var inbox = DAY.AddHours(21).AddMinutes(19).AddSeconds(32.21);
 
-        Assert.Equal(40304, CodexWindows.WindowFor(astra, WINDOWS));
-        Assert.Equal(39868, CodexWindows.WindowFor(inbox, WINDOWS));
+        Assert.Equal(1600, CodexWindows.WindowFor(astra, WINDOWS));
+        Assert.Equal(1500, CodexWindows.WindowFor(inbox, WINDOWS));
     }
 
     [Fact]
     public void WindowsOpenedTogetherEachGetTheThreadOfTheirOwnPrompt()
     {
-        const string DOCS = "Run .claude/scripts/orch.cmd --as astra-api-docs inbox api-docs and do what it says.";
-        const string FX = "Run .claude/scripts/orch.cmd --as astra-cache-layer inbox cache-layer and do what it says.";
+        const string LOGIN = "Run .claude/scripts/orch.cmd --as astra-login-flow inbox login-flow and do what it says.";
+        const string FX = "Run .claude/scripts/orch.cmd --as astra-export-csv inbox export-csv and do what it says.";
         var opened = DAY.AddHours(1);
         (int, DateTimeOffset, string?)[] windows =
         [
-            (34860, opened, "\"C:\\codex.exe\"  \"Run .claude/scripts/orch.cmd --as astra-parser inbox parser and do what it says.\""),
-            (35916, opened, $"\"C:\\codex.exe\"  \"{FX}\""),
-            (37896, opened, $"\"C:\\codex.exe\"  \"{DOCS}\""),
+            (1200, opened, "\"C:\\codex.exe\"  \"Run .claude/scripts/orch.cmd --as astra-layout inbox layout and do what it says.\""),
+            (1300, opened, $"\"C:\\codex.exe\"  \"{FX}\""),
+            (1400, opened, $"\"C:\\codex.exe\"  \"{LOGIN}\""),
         ];
         var created = opened.AddSeconds(1);
 
-        Assert.Equal(37896, CodexWindows.WindowPrompted(DOCS, created, windows));
-        Assert.Equal(35916, CodexWindows.WindowPrompted(FX, created, windows));
-        Assert.Equal(37896, CodexWindows.WindowPrompted(DOCS[..60] + "…", created, windows));
+        Assert.Equal(1400, CodexWindows.WindowPrompted(LOGIN, created, windows));
+        Assert.Equal(1300, CodexWindows.WindowPrompted(FX, created, windows));
+        Assert.Equal(1400, CodexWindows.WindowPrompted(LOGIN[..60] + "…", created, windows));
     }
 
     [Fact]
     public void WithNoPromptToGoByTheStartTimeDecides()
     {
-        (int, DateTimeOffset, string?)[] windows = [(40304, DAY, "codex"), (39868, DAY, null)];
+        (int, DateTimeOffset, string?)[] windows = [(1600, DAY, "codex"), (1500, DAY, null)];
 
         Assert.Null(CodexWindows.WindowPrompted("Fix the door", DAY.AddSeconds(1), windows));
         Assert.Null(CodexWindows.WindowPrompted(null, DAY.AddSeconds(1), windows));
@@ -195,7 +195,7 @@ public sealed class CodexWindowTests
     [Fact]
     public void AnOlderThreadWithTheSamePromptIsNotTheNewWindows()
     {
-        (int, DateTimeOffset, string?)[] windows = [(40304, DAY.AddHours(2), "codex \"Fix the door\"")];
+        (int, DateTimeOffset, string?)[] windows = [(1600, DAY.AddHours(2), "codex \"Fix the door\"")];
 
         Assert.Null(CodexWindows.WindowPrompted("Fix the door", DAY, windows));
         Assert.Null(CodexWindows.WindowPrompted("Fix the door", null, windows));
@@ -204,9 +204,9 @@ public sealed class CodexWindowTests
     [Fact]
     public void AWindowReopenedWithAPromptIsStillFoundByTheThreadItResumes()
     {
-        var arguments = CodexWindows.ResumeArguments("\"C:\\codex.exe\" resume 01a19efc-4d32-77b3-9a68-b02dd433f8cb \"Run .claude/scripts/orch.cmd --as astra-api-docs inbox api-docs\"");
+        var arguments = CodexWindows.ResumeArguments("\"C:\\codex.exe\" resume 00000000-0000-7000-8000-000000000002 \"Run .claude/scripts/orch.cmd --as astra-login-flow inbox login-flow\"");
 
-        Assert.Equal(37896, CodexWindows.WindowResuming("01a19efc-4d32-77b3-9a68-b02dd433f8cb", null, [(37896, arguments!)]));
+        Assert.Equal(1400, CodexWindows.WindowResuming("00000000-0000-7000-8000-000000000002", null, [(1400, arguments!)]));
     }
 
     [Fact]
@@ -217,9 +217,9 @@ public sealed class CodexWindowTests
     }
 
     [Theory]
-    [InlineData("codex  resume 01a197de-6870-7a23-a567-96cd567a923e", "01a197de-6870-7a23-a567-96cd567a923e")]
-    [InlineData("\"C:\\Program Files\\codex.exe\" resume --model gpt-6 01a197de-6870-7a23-a567-96cd567a923e", "01a197de-6870-7a23-a567-96cd567a923e")]
-    [InlineData("codex resume \"Search Index - Astra\"", "Search Index - Astra")]
+    [InlineData("codex  resume 00000000-0000-7000-8000-000000000001", "00000000-0000-7000-8000-000000000001")]
+    [InlineData("\"C:\\Program Files\\codex.exe\" resume --model gpt-9 00000000-0000-7000-8000-000000000001", "00000000-0000-7000-8000-000000000001")]
+    [InlineData("codex resume \"Search Ranking - Astra\"", "Search Ranking - Astra")]
     public void ResumeArgumentsNameTheThread(string commandLine, string expected)
     {
         Assert.Contains(expected, CodexWindows.ResumeArguments(commandLine)!);
@@ -242,17 +242,17 @@ public sealed class CodexWindowTests
         var arguments = CodexWindows.ResumeArguments("codex resume");
 
         Assert.NotNull(arguments);
-        Assert.Null(CodexWindows.WindowResuming("01a197de", "Astra", [(5992, arguments)]));
+        Assert.Null(CodexWindows.WindowResuming("0a0a0a0a", "Astra", [(1050, arguments)]));
     }
 
     [Fact]
     public void ResumedWindowIsFoundByTheThreadsIdOrName()
     {
-        (int, IReadOnlyList<string>)[] windows = [(5992, ["01a197de"]), (6000, ["Check orch inbox"])];
+        (int, IReadOnlyList<string>)[] windows = [(1050, ["0a0a0a0a"]), (6000, ["Check orch inbox"])];
 
-        Assert.Equal(5992, CodexWindows.WindowResuming("01a197de", "Astra", windows));
-        Assert.Equal(6000, CodexWindows.WindowResuming("01a198fb", "Check orch inbox", windows));
-        Assert.Null(CodexWindows.WindowResuming("01a199aa", null, windows));
+        Assert.Equal(1050, CodexWindows.WindowResuming("0a0a0a0a", "Astra", windows));
+        Assert.Equal(6000, CodexWindows.WindowResuming("0b0b0b0b", "Check orch inbox", windows));
+        Assert.Null(CodexWindows.WindowResuming("0c0c0c0c", null, windows));
         Assert.Null(CodexWindows.WindowResuming(null, null, windows));
     }
 
@@ -285,17 +285,17 @@ public sealed class CodexWindowTests
     [Fact]
     public void DaemonPidFileIsParsed()
     {
-        var parsed = CodexWindows.ParseDaemonPid("""{"pid":41620,"processStartTime":"134380228947684568","executableIdentity":{"digest":[1,2]}}""");
+        var parsed = CodexWindows.ParseDaemonPid("""{"pid":1700,"processStartTime":"133000000000000000","executableIdentity":{"digest":[1,2]}}""");
 
-        Assert.Equal((41620, 134380228947684568L), parsed);
+        Assert.Equal((1700, 133000000000000000L), parsed);
         Assert.Null(CodexWindows.ParseDaemonPid("not json"));
     }
 
     [Theory]
     [InlineData("\"C:\\Codex\\bin\\codex.exe\"", true)]
-    [InlineData("codex resume 01a1c2a9-3a76-7d62-b7f1-a337b4ba40da", true)]
+    [InlineData("codex resume 00000000-0000-7000-8000-000000000005", true)]
     [InlineData("codex -c \"developer_instructions=You are the MASTER AGENT.\" \"MASTER AGENT start: read x and follow it.\"", true)]
-    [InlineData("codex -m gpt-6 exec \"do it\"", false)]
+    [InlineData("codex -m gpt-9 exec \"do it\"", false)]
     [InlineData("codex login", false)]
     [InlineData("codex --profile login", true)]
     [InlineData("codex queue --thread t --message hi", false)]
@@ -313,5 +313,25 @@ public sealed class CodexWindowTests
 
         Assert.StartsWith(CodexSource.KEY_PREFIX, key);
         Assert.NotEqual(key, CodexSource.EmptyWindowKey((1131040, DAY.AddMinutes(1))));
+    }
+
+    [Fact]
+    public void ASubagentLastHeardFromBeforeTheDaemonRestartedIsNotRunning()
+    {
+        var restarted = DAY.AddHours(4).AddMinutes(22);
+
+        Assert.True(CodexWindows.DiedWithAnEarlierDaemon(true, DAY.AddHours(4).AddMinutes(5), restarted));
+        Assert.False(CodexWindows.DiedWithAnEarlierDaemon(true, restarted.AddMinutes(1), restarted));
+        Assert.False(CodexWindows.DiedWithAnEarlierDaemon(false, DAY.AddHours(4).AddMinutes(5), restarted));
+        Assert.False(CodexWindows.DiedWithAnEarlierDaemon(true, DAY.AddHours(4).AddMinutes(5), null));
+    }
+
+    /// <summary>A real case: MASTER AGENT's window closed, only the daemon and its helper ran, and his card stayed up as finished.</summary>
+    [Fact]
+    public void RecentWritesDoNotKeepAThreadAliveWithNoWindowOpen()
+    {
+        Assert.False(CodexWindows.CountsRecentWritesAsAlive(false, 0));
+        Assert.True(CodexWindows.CountsRecentWritesAsAlive(false, 1));
+        Assert.False(CodexWindows.CountsRecentWritesAsAlive(true, 1));
     }
 }

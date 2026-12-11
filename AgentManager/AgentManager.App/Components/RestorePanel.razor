@@ -63,6 +63,11 @@
 
     private async Task RestoreAsync()
     {
+        if (isRestoring)
+        {
+            return;
+        }
+
         isRestoring = true;
         var keys = Windows.Where(w => !unchosen.Contains(w.Key)).Select(w => w.Key).ToList();
         var results = await Hub.RestoreAsync(keys);

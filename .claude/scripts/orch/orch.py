@@ -27,7 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 STATE_DIR = os.environ.get('ORCH_STATE') or os.path.join(PROJECT, 'Saved', 'Orchestration')
 DB_PATH = os.path.join(STATE_DIR, 'orch.db')
-MIRROR_PATH = os.path.join(STATE_DIR, 'editor-session.json')
+MIRROR_PATH = os.path.join(STATE_DIR, 'orch-mirror.json')
 STATUS_PATH = os.path.join(STATE_DIR, 'orch-status.json')
 EVENTS_PATH = os.path.join(STATE_DIR, 'orch-events.log')
 HOOK_FIELDS_PATH = os.path.join(STATE_DIR, 'orch-hook-fields.log')
@@ -41,12 +41,16 @@ INBOX_POLL_SECONDS = 2
 # A channel is named after a piece of work, so several conversations between agents can run at once. A message on it reaches
 # every agent that has used it but the sender; with nobody else there yet it waits in the channel's backlog.
 CHANNEL_BACKLOG_PREFIX = 'channel:'
+# Addresses that belong to one agent, never a channel: `msg --to master-agent` reaches only `agent:master-agent`, and reading it joins no one.
+# As a channel every reader joined it, so one report to the Master Agent woke every agent that had ever read it.
+PRIVATE_ADDRESSES = ('master-agent',)
 CHANNEL_MEMBERS_KEY = 'channel_members:'
 
 STOP_GRACE = 90
 RELEASE_PIE_LAST_GRANTS = 3
 LANE_TURN = 20 * 60
 LANE_TURN_NOTICE = 3 * 60
+LANE_TURN_WARN = 5 * 60
 LANE_TURN_GRACE = 2 * 60
 LANE_TURN_HARD_STOP = 10 * 60
 PATCH_NOTE_EXTENSIONS = ('.cpp', '.h', '.py', '.ps1', '.sh', '.js')
@@ -71,7 +75,8 @@ MASTER_AGENT_SESSION_NAMES = ('MASTER_AGENT', 'Master Agent')
 NAMED_OWNER_PREFIX = 'agent:'
 ASTRA_OWNER_PREFIX = NAMED_OWNER_PREFIX + 'astra-'
 ASTRA_NAME_PREFIX = 'Astra: '
-WRAPPED_PROMPT_PREFIXES = ('<', 'Another Claude session sent a message', '[Request interrupted', 'Caveat:', 'This session is being continued')
+WRAPPED_PROMPT_PREFIXES = ('<', 'Another Claude session sent a message', '[Request interrupted', 'Caveat:', 'This session is being continued',
+	'[Cross-session')
 BACKGROUND_MAX = 60 * 60
 HEAD_GRACE = 120
 IMPLICIT_WAIT = 90
@@ -84,7 +89,7 @@ RECONCILE_INTERVAL = 5
 PIE_PROBE_TTL = 20
 PIE_PROBE_UNREACHABLE_TTL = 60
 RECLAIM_PIE_WAIT = 60
-HUMAN_IDLE_FOR_ORPHAN_PIE = 20 * 60
+HUMAN_IDLE_FOR_ORPHAN_PIE = 5 * 60
 UNREGISTERED_BUILD_MAX = 60 * 60
 RESUME_MAX_ATTEMPTS = 2
 RESUME_CLAIM_WINDOW = 10 * 60
@@ -843,6 +848,30 @@ def last_hold_inside(db, g):
 	return max(0, released - max(since, g['acquired_at'])) if released and since else 0
 
 
+def lane_turn_note(db, owner):
+	"""Shows a lane holder its clock: once when someone queues behind it and its turn starts counting, and once more with
+	LANE_TURN_WARN or less left, so it can fit its run inside the turn instead of learning the limit from a refusal."""
+	t = now()
+	for g in db.execute("SELECT * FROM grants WHERE owner=? AND state='active' AND implicit=0 ORDER BY seq", (owner,)).fetchall():
+		due = lane_turn_due(db, g)
+		if not due or t >= due:
+			continue
+		left = due - t
+		level = 2 if left <= LANE_TURN_WARN else 1
+		evidence = json.loads(g['evidence'] or '{}')
+		if (evidence.get('turnNoted') or 0) >= level:
+			continue
+		evidence['turnNoted'] = level
+		db.execute('UPDATE grants SET evidence=? WHERE id=?', (json.dumps(evidence), g['id']))
+		waiting = len(lane_turn_waiters(db, g))
+		minutes = int((left + 59) // 60)
+		journal(owner, 'turn-note', '%s %s: %d queued, %d min left' % (g['id'][:8], g['kind'], waiting, minutes))
+		return ('[orchestrator] %d agent(s) queued behind your %s grant %s: your turn on the lane ends in %d min. After that your next '
+			'lane command is refused and only `%s finish --id %s` works, so fit the rest of this run inside it.'
+			% (waiting, g['kind'], g['id'][:8], minutes, ORCH_CMD, g['id'][:8]))
+	return ''
+
+
 def lane_turn_due(db, g):
 	"""When a holder's turn on the lane ends, 0 while it has no limit. With nobody waiting a hold has no limit; with someone
 	waiting it has LANE_TURN from when it was granted, and always LANE_TURN_NOTICE from when the first of them queued."""
@@ -948,7 +977,7 @@ def reconcile(db, snap, force=False):
 			db.execute('UPDATE owners SET dead_at=? WHERE owner=?', (t, o['owner']))
 			if not o['ended']:
 				n = db.execute("""UPDATE tasks SET state='orphaned', orphaned_at=? WHERE owner=? AND state IN ('in_progress','blocked')
-					AND blocked_on!='user'""", (t, o['owner'])).rowcount
+					AND blocked_on NOT IN ('user','user-test')""", (t, o['owner'])).rowcount
 				if n:
 					journal(o['owner'], 'orphan', '%d task(s) orphaned: the owner process vanished without SessionEnd' % n)
 		elif not o['pid'] and st == 'silent' and t - max(o['last_active'], o['last_shell_seen']) >= AGE_OUT_SECONDS:
@@ -2239,6 +2268,13 @@ def drain_channel_backlog(db, work, reader):
 
 # Agents talk to each other through the inbox: a Claude session's hooks show its messages on its next tool call, a client
 # without hooks (Codex) reads them with `inbox`, and `inbox --wait` blocks until one arrives, for a back-and-forth.
+def private_address(db, work):
+	"""The owner a private address reaches, and its channel row emptied: agents joined it while it was a channel."""
+	if meta_get(db, CHANNEL_MEMBERS_KEY + work, '[]') not in (None, '', '[]'):
+		meta_set(db, CHANNEL_MEMBERS_KEY + work, '[]')
+	return 'agent:' + work
+
+
 def cmd_msg(db, snap, args, owner):
 	text = args.text or ''
 	if args.file:
@@ -2253,6 +2289,14 @@ def cmd_msg(db, snap, args, owner):
 		sender = '%s [%s]' % (name[:40], owner)
 		work = args.to.strip().lower()
 		target = resolve_recipient(db, args.to) or named_agent(db, work, owner)
+		if work in PRIVATE_ADDRESSES:
+			agent = private_address(db, work)
+			target = agent if get_owner(db, agent) else None
+			if not target:
+				notify(db, CHANNEL_BACKLOG_PREFIX + work, 'Message on %s from %s:\n%s\n(reply with: %s msg --to %s "...")' % (work, sender, text.strip(), ORCH_CMD, owner))
+				journal(owner, 'msg', '-> the %s backlog (%d chars)' % (work, len(text)))
+				print('SENT to the %s backlog' % work)
+				return 0
 		if target:
 			notify(db, target, 'Message from %s:\n%s\n(reply with: %s msg --to %s "...")' % (sender, text.strip(), ORCH_CMD, owner))
 		elif parse_owner_pid(args.to)[0] or work.startswith('agent:'):
@@ -2438,7 +2482,7 @@ def hook(event, payload):
 			if reason in DELIBERATE_END_REASONS:
 				db.execute("UPDATE tasks SET state='parked' WHERE owner=? AND state IN ('in_progress','blocked')", (owner,))
 			else:
-				db.execute("UPDATE tasks SET state='orphaned', orphaned_at=? WHERE owner=? AND state IN ('in_progress','blocked') AND blocked_on!='user'", (t, owner))
+				db.execute("UPDATE tasks SET state='orphaned', orphaned_at=? WHERE owner=? AND state IN ('in_progress','blocked') AND blocked_on NOT IN ('user','user-test')", (t, owner))
 		elif event == 'SessionStart':
 			touch_owner(db, owner, in_turn=1, ended=0)
 		reconcile(db, snap, force=event in ('Stop', 'SessionEnd'))
@@ -2461,7 +2505,9 @@ def hook(event, payload):
 			with Tx(db):
 				msgs = drain_inbox(db, owner)
 			# The user answering is the end of looking at what was staged for them.
-			if release_handed_pie(db, snap, owner, 'the user sent the next prompt to the agent that staged it'):
+			# a message the harness delivers (another session's idle notice) is not the user and leaves it up.
+			typed = not (payload.get('prompt') or '').lstrip().startswith(WRAPPED_PROMPT_PREFIXES)
+			if typed and release_handed_pie(db, snap, owner, 'the user sent the next prompt to the agent that staged it'):
 				msgs.append('[orchestrator] Stopped the PIE you left running for the user (finish --keep-pie): they replied, so '
 					'the editor is released. Stage it again (acquire, then finish --keep-pie) if they still need it.')
 			if msgs:
@@ -2474,9 +2520,58 @@ def hook(event, payload):
 	return hook_output(result)
 
 
+def project_association():
+	"""The project's EngineAssociation, or '' when the project file has none or cannot be read."""
+	try:
+		with open(UPROJECT, encoding='utf-8-sig') as f:
+			association = json.load(f).get('EngineAssociation') or ''
+	except (OSError, ValueError, AttributeError):
+		return ''
+	return association if isinstance(association, str) else ''
+
+
+def engine_path_clash(cmd):
+	"""Why a build, editor or game command on this project goes through another engine version's folder, or None.
+	After an engine upgrade the old `UE_<version>` path still resolves, and a command line kept from before it would compile
+	the project against the old engine and overwrite the binaries the project's own engine needs."""
+	versions = set(re.findall(r'UE_(\d+\.\d+)(?![\d.])', cmd))
+	if not versions or not UPROJECT or not RX_UPROJECT.search(cmd):
+		return None
+	association = project_association()
+	if not re.match(r'^\d+\.\d+$', association):
+		return None
+	wrong = sorted(v for v in versions if v != association)
+	if not wrong:
+		return None
+	return ('ORCHESTRATOR: refusing a command that runs %s.uproject through UE_%s, but the project is on %s. Your command '
+		'was NOT run. Use the engine the project asks for, e.g. the UE_%s folder.'
+		% (PROJECT_NAME, ', UE_'.join(wrong), association, association))
+
+
+def engine_check_line():
+	"""An ENGINE CHECK warning when this machine has none of the engine folders the project's EngineAssociation can name (someone
+	upgraded the engine and this machine has not installed it yet), else ''. Best effort: nothing in it may stop a session starting."""
+	if SANDBOX:
+		return ''
+	try:
+		association = project_association()
+		if not association:
+			return ''
+		if any(os.path.isdir(os.path.join(root, 'Engine', 'Binaries')) for root in engine_roots()):
+			return ''
+		return ('ENGINE CHECK: %s.uproject asks for engine %s, which this machine does not have. Tell the user before any build, '
+			'editor launch or asset save; they install that engine (or set UE_ROOT) first.' % (PROJECT_NAME, association))
+	except Exception:
+		return ''
+
+
 def hook_pre(db, snap, owner, tool, tin, category, kind, flags):
 	if category in (None, 'inspect', 'free'):
 		return None
+	if category in ('build', 'editor', 'test'):
+		clash = engine_path_clash(tin.get('command') or '')
+		if clash:
+			return pre_deny(clash)
 	command = (tin.get('command') or json.dumps(tin))[:400]
 	if category == 'sync' and flags.get('p4verb') == 'revert':
 		clash = revert_clash(db, snap, owner, flags.get('p4args') or [])
@@ -2597,6 +2692,9 @@ def hook_post(db, snap, owner, tool, tin, payload):
 				notify(db, other, 'Another session\'s build failed on files you are editing: %s. Get them compiling again promptly - '
 					'every build on this workspace compiles them.' % ', '.join(sorted(files)))
 				journal(owner, 'blame', 'build errors in %s -> %s' % (', '.join(sorted(files)), other))
+		note = lane_turn_note(db, owner)
+		if note:
+			notes.append(note)
 		notes += drain_inbox(db, owner)
 	if notes:
 		return context('PostToolUse', '\n'.join(notes))
@@ -2626,8 +2724,10 @@ def hook_stop(db, snap, owner, payload):
 	for task in db.execute("SELECT * FROM tasks WHERE owner=? AND state='in_progress'", (owner,)).fetchall():
 		tid = task['id'][:8]
 		reasons.append('Task %s "%s" is still in progress (next: %s). Finish and verify it, or record why you are stopping: '
-			'`%s task done %s --evidence ...`, `%s task block %s --on user --why ...`, or `%s task handoff %s --note ...`.'
-			% (tid, task['title'][:80], task['next_step'][:120] or '?', ORCH_CMD, tid, ORCH_CMD, tid, ORCH_CMD, tid))
+			'`%s task done %s --evidence ...`, `%s task test %s --why "<what the user should test>"`, `%s task block %s --on user --why ...` '
+			'(or `--on agent:<owner>` while another agent has the job, `--on background` while your own background work will wake you), '
+			'or `%s task handoff %s --note ...`.'
+			% (tid, task['title'][:80], task['next_step'][:120] or '?', ORCH_CMD, tid, ORCH_CMD, tid, ORCH_CMD, tid, ORCH_CMD, tid))
 	if not reasons:
 		return None
 	return {'decision': 'block', 'reason': '[orchestrator] Before you stop:\n- ' + '\n- '.join(reasons)}
@@ -2639,6 +2739,9 @@ def session_brief(db, snap, owner):
 		'--purpose "..." --wait 540`; on exit 3 run `%s acquire --id <id> --until-granted` in the background and go by its exit code (0 granted, '
 		'2 dropped); `%s finish --id <id>` when idle. Track multi-turn work with '
 		'`%s task start "..."`.' % ((ORCH_CMD,) * 5)]
+	engine = engine_check_line()
+	if engine:
+		lines.append(engine)
 	holder = lane_holder(db)
 	lines.append('Lane: %s; queued: %d.' % (describe(db, snap, holder) if holder else 'free', len(queued_grants(db))))
 	h = hold_get(db)
@@ -3177,6 +3280,8 @@ def cmd_task(db, snap, args, owner):
 				blocked_on='', why='', updated=? WHERE id=?""", (args.next, args.files, t, task['id']))
 		elif args.task_action == 'block':
 			db.execute("UPDATE tasks SET state='blocked', blocked_on=?, why=?, updated=? WHERE id=?", (args.on, args.why, t, task['id']))
+		elif args.task_action == 'test':
+			db.execute("UPDATE tasks SET state='blocked', blocked_on='user-test', why=?, updated=? WHERE id=?", (args.why, t, task['id']))
 		elif args.task_action == 'done':
 			db.execute("UPDATE tasks SET state='done', evidence=?, updated=? WHERE id=?", (args.evidence, t, task['id']))
 		elif args.task_action == 'cancel':
@@ -3245,7 +3350,7 @@ def build_parser():
 	r.add_argument('--reason', default='')
 	r.add_argument('--handoff-confirmed', action='store_true')
 	k = sub.add_parser('task', help='multi-turn task ledger')
-	k.add_argument('task_action', choices=['start', 'update', 'block', 'done', 'cancel', 'handoff', 'claim', 'list'])
+	k.add_argument('task_action', choices=['start', 'update', 'block', 'test', 'done', 'cancel', 'handoff', 'claim', 'list'])
 	k.add_argument('id_or_title', nargs='?', default=None)
 	k.add_argument('--next', default=None)
 	k.add_argument('--files', default=None)
@@ -3382,7 +3487,13 @@ def run_command(args):
 			return cmd_task(db, snap, args, owner)
 		if args.action == 'inbox':
 			work = (args.channel or '').strip().lower()
-			if work:
+			if work in PRIVATE_ADDRESSES:
+				with Tx(db):
+					private_address(db, work)
+				if owner != 'agent:' + work:
+					print('ORCHESTRATOR: %s is not a channel; it is read only with --as %s.' % (work, work), file=sys.stderr)
+					return 2
+			elif work:
 				with Tx(db):
 					joined = join_channel(db, work, owner)[1]
 				if joined:
@@ -3390,10 +3501,18 @@ def run_command(args):
 						'it reaches you here. Reply: %s msg --to %s "...". Wait for the next one: %s inbox %s --wait 540. If the '
 						'orchestrator cannot tell who you are, put --as <your name> before the command word on every call.' % (
 						work, ORCH_CMD, work, ORCH_CMD, work))
-			deadline = now() + max(args.wait, 0)
+			started = now()
+			deadline = started + max(args.wait, 0)
 			while True:
 				with Tx(db):
 					msgs = drain_inbox(db, owner) + (drain_channel_backlog(db, work, owner) if work else [])
+				# A grant that lands during the wait ends it too, so an agent waiting on mail does not sit on a free lane.
+				granted = [] if msgs or not args.wait else db.execute(
+					"SELECT id, kind FROM grants WHERE owner=? AND state='active' AND implicit=0 AND acquired_at>=?",
+					(owner, started)).fetchall()
+				if granted:
+					msgs = ['[orchestrator] GRANTED %s %s to you while you waited on the inbox: the lane is yours now.' % (
+						g['kind'], g['id'][:8]) for g in granted]
 				if msgs or now() >= deadline:
 					break
 				time.sleep(INBOX_POLL_SECONDS)

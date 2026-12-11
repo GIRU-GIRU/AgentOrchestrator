@@ -1,7 +1,10 @@
 window.fx = (() => {
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const NOISE = '█▓▒░<>/\\|=+*#%$&!?';
-    const KEYS = ['Escape', 'ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Enter', 'z', ' ', 'm', 'r', 'p', 'Delete', 'c', 't', 'a', 'b', 'B', 'F2'];
+    // Medieval Retro decodes text from runes, as the sword line of the thinking mod in ClaudeMods/ does.
+    const RUNES = 'ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ';
+    let noise = NOISE;
+    const KEYS = ['Escape', 'ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Enter', 'z', ' ', 'm', 'r', 'p', 'Delete', 'c', 't', 's', 'a', 'b', 'B', 'F2'];
     const ORIGIN_OPEN_MS = 260;
     const ORIGIN_CLOSE_MS = 220;
     const ORIGIN_GAP = 3;
@@ -9,10 +12,10 @@ window.fx = (() => {
     let originAnchor = null;
     let audio = null;
     let lastPointer = null;
-    // A looping CSS animation makes the page draw at the display's full rate for ever, which keeps the CPU busy at rest, so looping ones are held and stepped from a timer. One-shot animations and transitions stay smooth.
+    // A looping CSS animation makes the page draw at the display's full rate for ever (which can cost whole CPU cores at rest), so looping ones are held and stepped from a timer. One-shot animations and transitions stay smooth.
     const LOOP_STEP_MS = 50;
     const loopStarts = new WeakMap();
-    // The Master Agent's crackle. A SMIL animate on this seed is costly whatever its rate: it services every display frame and re-runs the noise filter each time.
+    // The Master Agent's crackle. A SMIL animate on this seed cost 1.5 cores whatever its rate: it serviced every display frame and re-ran the noise filter each time.
     const ELECTRIC_STEPS = 12;
     const ELECTRIC_EVERY_LOOP_STEPS = 3;
     let loopStep = 0;
@@ -106,9 +109,13 @@ window.fx = (() => {
             return;
         }
 
-        if (e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        const letter = e.key.toLowerCase();
+        if (e.ctrlKey && !e.altKey && !e.metaKey && (letter === 'z' || letter === 'y')) {
             e.preventDefault();
-            dotnet?.invokeMethodAsync('UndoRemovalJs');
+            // A drag in progress was measured from where it started; undoing under it would have the drop put the old spot back.
+            if (!window.canvas?.isDragging()) {
+                dotnet?.invokeMethodAsync(letter === 'y' || e.shiftKey ? 'RedoJs' : 'UndoJs');
+            }
             return;
         }
 
@@ -116,8 +123,11 @@ window.fx = (() => {
             return;
         }
 
+        // A held Del would open the question about the picked cards and answer it in one press.
         e.preventDefault();
-        dotnet?.invokeMethodAsync('OnKey', e.key);
+        if (!e.repeat || (e.key !== 'r' && e.key !== 'Delete')) {
+            dotnet?.invokeMethodAsync('OnKey', e.key);
+        }
     }
 
     // Blazor rewrites a card's whole style attribute, so a drag in progress is put back, and the wires follow any change in size.
@@ -190,7 +200,7 @@ window.fx = (() => {
                 if (progress >= settleAt) {
                     out += text[i] ?? '';
                 } else if (progress >= settleAt - 0.4) {
-                    out += text[i] === ' ' ? ' ' : NOISE[(Math.random() * NOISE.length) | 0];
+                    out += text[i] === ' ' ? ' ' : noise[(Math.random() * noise.length) | 0];
                 } else {
                     out += isFirst ? '' : (previous[i] ?? '');
                 }
@@ -244,6 +254,17 @@ window.fx = (() => {
         if (value < 1e6) return trim((value / 1e3).toFixed(1)) + 'k';
         if (value < 1e9) return trim((value / 1e6).toFixed(2)) + 'M';
         return trim((value / 1e9).toFixed(2)) + 'B';
+    }
+
+    /** The skin is an attribute on the root, so its stylesheet reaches the page's background, scroll bars and selection too. The default look has none. */
+    function setSkin(id) {
+        if (id === 'default') {
+            delete document.documentElement.dataset.skin;
+        } else {
+            document.documentElement.dataset.skin = id;
+        }
+
+        noise = id === 'medieval-retro' ? RUNES : NOISE;
     }
 
     function trim(text) {
@@ -537,5 +558,5 @@ window.fx = (() => {
         pop.style.visibility = 'visible';
     }
 
-    return { init, flip, chatStick, fitMenu, sound, noteEditor, format, launch, shake, vanish, focus, focusSelected, originHover, fitOrigin };
+    return { init, setSkin, flip, chatStick, fitMenu, sound, noteEditor, format, launch, shake, vanish, focus, focusSelected, originHover, fitOrigin };
 })();

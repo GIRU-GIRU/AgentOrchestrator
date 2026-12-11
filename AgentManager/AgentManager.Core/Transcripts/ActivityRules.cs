@@ -5,7 +5,7 @@ namespace AgentManager.Core.Transcripts;
 
 public static partial class ActivityRules
 {
-    [GeneratedRegex(@"orch(\.cmd|\.py)\b.*\b(acquire|hold\s+wait)\b|editor-session\.ps1|uelock", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"orch(\.cmd|\.py)\b.*\b(acquire|hold\s+wait)\b", RegexOptions.IgnoreCase)]
     private static partial Regex LaneWait();
 
     [GeneratedRegex(@"\bdotnet\s+test\b|\bpytest\b|RunTests|ue_python\.py|UnrealEditor(-Cmd)?(\.exe)?""?\s.*\s-(game|server)\b|\bnpm\s+(run\s+)?test\b|\bcargo\s+test\b|\bgo\s+test\b|playwright|_test\.py\b|harness|\bvitest\b|\bjest\b|\b\w+(Client|Server)(-Win64-\w+)?\.exe\b", RegexOptions.IgnoreCase)]
@@ -50,7 +50,7 @@ public static partial class ActivityRules
     {
         return name switch
         {
-            "Edit" or "Write" or "MultiEdit" or "NotebookEdit" or "apply_patch" => Activity.Code,
+            "Edit" or "Write" or "MultiEdit" or "NotebookEdit" or "apply_patch" or "edit_file" or "write_to_file" or "replace_file_content" or "multi_replace_file_content" => Activity.Code,
             _ when IsShell(name) => ForCommand(command),
             _ => Activity.Tools,
         };
@@ -69,6 +69,6 @@ public static partial class ActivityRules
 
     private static bool IsShell(string name)
     {
-        return name is "Bash" or "PowerShell" or "shell" or "exec_command" or "local_shell" or "exec";
+        return name is "Bash" or "PowerShell" or "shell" or "exec_command" or "local_shell" or "exec" or "run_command";
     }
 }

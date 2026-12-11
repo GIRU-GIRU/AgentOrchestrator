@@ -27,7 +27,28 @@
             {
                 <span class="cat-stat cs-codex"><b>@Stats.Codex</b> codex</span>
             }
+            @if (Stats.Antigravity > 0)
+            {
+                <span class="cat-stat cs-antigravity"><b>@Stats.Antigravity</b> neon</span>
+            }
             <span class="cat-stat"><b>@(Category.Tokens > 0 ? Ascii.Tokens(Category.Tokens) : "0")</b> tokens</span>
+        </span>
+        <span class="cat-graphs" title="@GraphsTitle">
+            @if (Graphs.States.Count > 0)
+            {
+                <span class="cat-states">
+                    @foreach (var (state, count) in Graphs.States)
+                    {
+                        <span class="cat-seg @Ascii.Css(state)" style="flex-grow:@count"></span>
+                    }
+                </span>
+            }
+            <svg class="cat-spark @(Graphs.TokenRate >= 1 ? "live" : "")" viewBox="0 0 @SPARK_WIDTH @SPARK_HEIGHT" preserveAspectRatio="none" aria-hidden="true">
+                <line class="cat-spark-base" x1="0" y1="@(SPARK_HEIGHT - 0.5)" x2="@SPARK_WIDTH" y2="@(SPARK_HEIGHT - 0.5)" />
+                <path class="cat-spark-area" d="@SparkArea" />
+                <path class="cat-spark-line" d="@SparkLine" />
+            </svg>
+            <span class="cat-rate @(Graphs.TokenRate >= 1 ? "live" : "")">@(Graphs.TokenRate >= 1 ? Ascii.Tokens((long)Graphs.TokenRate) + "/s" : "idle")</span>
         </span>
     </div>
     <div class="cat-resize" aria-hidden="true"></div>
@@ -47,6 +68,35 @@
 
     [Parameter, EditorRequired]
     public CategoryStats Stats { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public CategoryGraphs Graphs { get; set; } = default!;
+
+    private const double SPARK_HEIGHT = 20;
+
+    private static readonly int SPARK_WIDTH = AgentManager.Core.Transcripts.SessionTracker.SPARK_MINUTES - 1;
+
+    private string SparkLine { get; set; } = "";
+
+    private string SparkArea { get; set; } = "";
+
+    private string GraphsTitle => $"Tokens a minute over the last {SPARK_WIDTH + 1} minutes, {(Graphs.TokenRate >= 1 ? Ascii.Tokens((long)Graphs.TokenRate) + " tok/s now" : "idle now")}"
+        + (Graphs.States.Count > 0 ? "; agents by state: " + string.Join(", ", Graphs.States.Select(s => $"{s.Count} {s.State}")) : "");
+
+    protected override void OnParametersSet()
+    {
+        var values = Graphs.TokensPerMinute;
+        if (values.Count < 2)
+        {
+            SparkLine = SparkArea = "";
+            return;
+        }
+
+        var max = Math.Max(1, values.Max()) * 1.1;
+        var points = values.Select((v, i) => i.ToString(CultureInfo.InvariantCulture) + "," + (SPARK_HEIGHT - 1 - v / max * (SPARK_HEIGHT - 2)).ToString("0.##", CultureInfo.InvariantCulture));
+        SparkLine = "M" + string.Join(" L", points);
+        SparkArea = SparkLine + $" L{values.Count - 1},{SPARK_HEIGHT.ToString(CultureInfo.InvariantCulture)} L0,{SPARK_HEIGHT.ToString(CultureInfo.InvariantCulture)} Z";
+    }
 
     [Parameter]
     public bool IsEditing { get; set; }

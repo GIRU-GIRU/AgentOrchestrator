@@ -34,6 +34,11 @@ public static class ClaudeLines
         "This session is being continued",
     ];
 
+    /// <summary>What <c>/effort</c> prints. The next reply's own <c>effort</c> is the truth; this only shows the change before that reply.</summary>
+    private static readonly Regex EFFORT_SET = new(@"^<local-command-stdout>Set effort level to (?<effort>[a-z]+)", RegexOptions.CultureInvariant);
+
+    private static readonly string[] EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"];
+
     public static bool MayHoldChat(ReadOnlySpan<byte> line)
     {
         return line.IndexOf("SendMessage"u8) >= 0 || line.IndexOf("\"enqueue\""u8) >= 0;
@@ -47,7 +52,7 @@ public static class ClaudeLines
         {
             if (line.Span.IndexOf("\"repl_main_thread\""u8) >= 0)
             {
-                tracker?.TurnResumed();
+                tracker?.TurnResumed(DateTimeOffset.TryParse(Json.TopLevelString(line.Span, "timestamp"u8), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var requestAt) ? requestAt : null);
             }
 
             return;
@@ -151,7 +156,7 @@ public static class ClaudeLines
         }
         else
         {
-            tracker?.TurnResumed();
+            tracker?.TurnResumed(at);
         }
     }
 
@@ -187,6 +192,12 @@ public static class ClaudeLines
             tracker.BackgroundStart(id, at, ActivityRules.IsServer(input.Str("command")));
         }
 
+        if (name == "Monitor")
+        {
+            var watches = Json.OneLine(input.Str("description") ?? input.Str("command"), 90);
+            tracker.MonitorStart(id, at, watches.Length > 0 ? watches : "a monitor");
+        }
+
         if (name is "TaskStop" or "KillShell" && (input.Str("task_id") ?? input.Str("shell_id")) is { } stoppedTask)
         {
             tracker.BackgroundTaskStopped(stoppedTask);
@@ -218,9 +229,14 @@ public static class ClaudeLines
             else
             {
                 tracker.Touch(at);
+                if (EFFORT_SET.Match(text) is { Success: true } effort)
+                {
+                    tracker.Effort = EffortLevel(effort.Groups["effort"].Value);
+                }
+
                 if (WAKE_PREFIXES.Any(p => text.StartsWith(p, StringComparison.Ordinal)))
                 {
-                    tracker.TurnResumed();
+                    tracker.TurnResumed(at);
                 }
             }
 
@@ -241,9 +257,15 @@ public static class ClaudeLines
                 case "tool_result":
                     hasToolResult = true;
                     tracker.ToolEnd(at, block.Str("tool_use_id") ?? "", block.Flag("is_error"));
-                    if (root.Obj("toolUseResult").Str("backgroundTaskId") is { } taskId)
+                    var result = root.Obj("toolUseResult");
+                    if ((result.Str("backgroundTaskId") ?? result.Str("taskId")) is { } taskId)
                     {
                         tracker.BackgroundTaskId(block.Str("tool_use_id") ?? "", taskId);
+                    }
+
+                    if (result.Num("timeoutMs") is > 0 and var timeout && !result.Flag("persistent"))
+                    {
+                        tracker.MonitorTimeout(block.Str("tool_use_id") ?? "", TimeSpan.FromMilliseconds(timeout));
                     }
 
                     break;
@@ -259,6 +281,12 @@ public static class ClaudeLines
         }
     }
 
+    /// <summary>A setting that names no level (auto, the model's default) is not known until the next reply says which it used.</summary>
+    internal static string? EffortLevel(string typed)
+    {
+        return EFFORT_LEVELS.Contains(typed) ? typed : null;
+    }
+
     private static string? EndedBackgroundCall(string content)
     {
         if (!content.StartsWith("<task-notification>", StringComparison.Ordinal))
@@ -268,6 +296,18 @@ public static class ClaudeLines
 
         var match = Regex.Match(content, @"<tool-use-id>(?<id>[^<]+)</tool-use-id>.*?<status>(?<status>[^<]+)</status>", RegexOptions.Singleline);
         return match.Success && match.Groups["status"].Value != "running" ? match.Groups["id"].Value : null;
+    }
+
+    /// <summary>A monitor's expiry arrives as one more event with no tool call id and no status, so it is found by its task id.</summary>
+    private static string? ExpiredMonitorTask(string content)
+    {
+        if (!content.StartsWith("<task-notification>", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var match = Regex.Match(content, @"<task-id>(?<id>[^<]+)</task-id>.*?<event>\[Monitor expired\b", RegexOptions.Singleline);
+        return match.Success ? match.Groups["id"].Value : null;
     }
 
     private static void Queued(JsonElement root, string lineId, SessionTracker? tracker, ClaudeChatContext context, ChatLog chat)
@@ -282,6 +322,11 @@ public static class ClaudeLines
         if (tracker is not null && EndedBackgroundCall(content) is { } endedCall)
         {
             tracker.BackgroundEnd(endedCall);
+        }
+
+        if (tracker is not null && ExpiredMonitorTask(content) is { } expiredTask)
+        {
+            tracker.BackgroundTaskStopped(expiredTask);
         }
 
         var index = 0;

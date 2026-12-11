@@ -10,12 +10,17 @@ namespace AgentManager.App;
 
 public partial class App : Application
 {
-    private const string BACKGROUND_ARGB = "FF0B0F17";
-
-    /// <summary>Capped, Chromium waits on vsync and queues frames: a dragged card reached the screen 23 ms after the move, 5 ms uncapped. It still draws only when something changes, so a still canvas costs the same.</summary>
+    /// <summary>Capped, Chromium waits on vsync and queues frames, so a dragged card lags the pointer by about a frame more than uncapped. It still draws only when something changes, so a still canvas costs the same.</summary>
     private const string BROWSER_ARGUMENTS = "--disable-frame-rate-limit";
 
+    /// <summary>Only one manager acts for the user (serves the sfx exports, starts project agents from the SFX recorder). A <c>--screenshot</c> run never asks for it, so it cannot keep the user's copy from having it.</summary>
+    private const string USER_COPY = "AgentManager.UserCopy.";
+
     private ServiceProvider? services;
+
+    private AgentManager.Core.Sfx.SfxExportServer? sfxExportServer;
+
+    private Mutex? userCopy;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -36,7 +41,9 @@ public partial class App : Application
         DispatcherUnhandledException += (_, args) => AppLog.Error("app", "unhandled exception on the UI thread", args.Exception);
         AppDomain.CurrentDomain.UnhandledException += (_, args) => AppLog.Error("app", "unhandled exception", args.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, args) => AppLog.Error("app", "unobserved task exception", args.Exception);
-        Environment.SetEnvironmentVariable("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", BACKGROUND_ARGB);
+        var store = ManagerStore.Load(Path.Combine(appData, "state.json"));
+        var skin = Skins.Of(store.Settings.Skin);
+        Environment.SetEnvironmentVariable("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "FF" + skin.Ground.TrimStart('#'));
         Environment.SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", $"{Environment.GetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")} {BROWSER_ARGUMENTS}".Trim());
 
         var collection = new ServiceCollection();
@@ -45,18 +52,48 @@ public partial class App : Application
         collection.AddBlazorWebViewDeveloperTools();
 #endif
         collection.AddLogging(logging => logging.AddProvider(new AppLogProvider()));
-        collection.AddSingleton(ManagerStore.Load(Path.Combine(appData, "state.json")));
+        collection.AddSingleton(store);
         var hasScratchData = Environment.GetEnvironmentVariable("AGENTMANAGER_DATA") is not null;
         var isTestAskingForMasterAgent = Environment.GetEnvironmentVariable("AGENTMANAGER_MASTER_AGENT") == "1";
         var masterAgent = new MasterAgentSetup(Path.Combine(AppContext.BaseDirectory, MasterAgent.PROMPT_FOLDER, MasterAgent.PROMPT_FILE), MasterAgent.MayStartItself(e.Args.Contains("--screenshot"), hasScratchData, isTestAskingForMasterAgent), Path.Combine(appData, MasterAgent.PROMPT_FOLDER));
-        collection.AddSingleton(provider => new AgentHub(provider.GetRequiredService<ManagerStore>(), claudeDir, codexDir, Path.Combine(appData, "live.json"), AgentManager.Core.Windows.LogonSession.LogonAt(), masterAgent));
+        collection.AddSingleton(provider => new AgentHub(provider.GetRequiredService<ManagerStore>(), claudeDir, codexDir, Path.Combine(appData, "live.json"), AgentManager.Core.Windows.LogonSession.LogonAt(), masterAgent,
+            antigravityDir: AgentManager.Core.Antigravity.AntigravitySource.DefaultDirectory()));
         collection.AddSingleton<Desktop>();
         collection.AddSingleton(new AgentManager.Core.Notes.NotesStore(Path.Combine(appData, "notes")));
+        var isOnlyManager = false;
+        if (!e.Args.Contains("--screenshot") && !hasScratchData)
+        {
+            userCopy = new Mutex(true, USER_COPY + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(claudeDir + "|" + codexDir))), out isOnlyManager);
+        }
+
+        var recordings = new AgentManager.Core.Sfx.RecordingsStore(Path.Combine(appData, "recordings"));
+        collection.AddSingleton(recordings);
+        collection.AddSingleton<SfxRecorderLink>();
+
+        // A project agent started from the SFX recorder: only the user's own copy starts one.
+        var mayActForUser = !e.Args.Contains("--screenshot") && !hasScratchData && isOnlyManager;
+        collection.AddSingleton(provider => new AgentManager.Core.Sfx.SfxGameHandoff(recordings.HandoffsDirectory, () => provider.GetRequiredService<AgentHub>().DefaultFolder(), AgentManager.Core.Windows.Launcher.AgentCommand(AgentManager.Core.Model.AgentKind.Claude), mayActForUser));
+        var sfxAgent = new AgentManager.Core.Sfx.SfxAgent(Path.Combine(appData, "SfxAgent"), Path.Combine(AppContext.BaseDirectory, "SfxAgent", "sfx-agent-skill.md"), AgentManager.Core.Windows.Launcher.AgentCommand(AgentManager.Core.Model.AgentKind.Claude).Trim('"'));
+        collection.AddSingleton(sfxAgent);
+        // The export service behind the sfx MCP tools: the user's own copy serves it, or a test run that names its own pipe.
+        var sfxRenderer = new SfxPageRenderer();
+        collection.AddSingleton(sfxRenderer);
+        collection.AddSingleton(provider => new AgentManager.Core.Sfx.SfxExporter(recordings, sfxRenderer));
+        var servesSfxExports = mayActForUser || Environment.GetEnvironmentVariable("AGENTMANAGER_SFX_PIPE") is { Length: > 0 };
+        collection.AddSingleton(new AgentManager.Core.Sfx.SfxAsking(recordings, sfxAgent.AskAsync));
         services = collection.BuildServiceProvider();
+        services.GetRequiredService<AgentHub>().IgnoreClaudeSessionsIn(sfxAgent.WorkFolder);
         services.GetRequiredService<AgentHub>().Start();
+        if (servesSfxExports)
+        {
+            sfxExportServer = new AgentManager.Core.Sfx.SfxExportServer(services.GetRequiredService<AgentManager.Core.Sfx.SfxExporter>(), AgentManager.Core.Sfx.SfxExportServer.DefaultPipeName);
+            sfxExportServer.Start();
+        }
+
         SessionEnding += (_, args) => services?.GetRequiredService<AgentHub>().FreezeOpenWindows($"Windows is ending the session ({args.ReasonSessionEnding})");
 
         var window = new MainWindow(services, ScreenshotRequest.From(e.Args));
+        window.Background = new System.Windows.Media.SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(skin.Ground));
         MainWindow = window;
         window.Show();
     }
@@ -64,9 +101,11 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         AppLog.Info("app", $"exit code {e.ApplicationExitCode}");
+        sfxExportServer?.Dispose();
         services?.GetService<AgentManager.Core.Notes.NotesStore>()?.Dispose();
         services?.GetService<AgentHub>()?.Dispose();
         services?.Dispose();
+        userCopy?.Dispose();
         base.OnExit(e);
     }
 }

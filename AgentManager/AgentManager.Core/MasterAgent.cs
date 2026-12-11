@@ -22,8 +22,8 @@ public enum MasterAgentStep
 public sealed record MasterAgentSetup(string PromptPath, bool MayStartItself, string? ScriptFolder = null);
 
 /// <summary>
-/// The Master Agent is the one agent the manager keeps for the user to talk to about the orchestrator and the agents. There is
-/// only ever one, a Claude or a Codex as the user picks.
+/// The Master Agent is the one agent the manager keeps for the user to talk to about the orchestrator and the agents.
+/// There is only ever one, a Claude or a Codex as the user picks.
 /// Closing him gets rid of him until the user asks for a new one; a PC restart is not the user closing him, so he comes back with his conversation.
 /// </summary>
 public static class MasterAgent
@@ -36,6 +36,9 @@ public static class MasterAgent
 
     /// <summary>The name Claude starts under. No space: it passes through Windows Terminal and cmd on the way to -n, and other sessions address him by it.</summary>
     public const string SESSION_NAME = "MASTER_AGENT";
+
+    /// <summary>The title a session started under an earlier name still carries; starting a second beside it would break the one rule he has.</summary>
+    private const string OLD_SESSION_TITLE = "Master Agent";
 
     /// <summary>
     /// How a Codex Master Agent's first prompt starts. Codex takes no session id and opens no thread until its first prompt, so the manager
@@ -50,6 +53,13 @@ public static class MasterAgent
     public static readonly string[] CODEX_STARTUP_COMMANDS = ["/rename " + NAME];
 
     private const string CODEX_SCRIPT_FILE = "start-codex.cmd";
+
+    /// <summary>
+    /// He coordinates, he does not build, so he runs at medium on every start and resume, whatever the user's default is.
+    /// A flag, not a typed <c>/effort</c>: the command changes the saved default
+    /// every other agent starts with.
+    /// </summary>
+    public const string EFFORT = "medium";
 
     /// <summary>A window that refuses a command (no console to attach to) would otherwise be tried every tick.</summary>
     private static readonly TimeSpan STARTUP_RETRY = TimeSpan.FromMinutes(1);
@@ -66,7 +76,7 @@ public static class MasterAgent
     /// <summary>A session under any of these is adopted as him (<see cref="RunningSession"/>), so a rename must not hand one of them to another agent.</summary>
     public static bool IsReservedName(string name)
     {
-        return new[] { NAME, SESSION_NAME }.Contains(name, StringComparer.OrdinalIgnoreCase);
+        return new[] { NAME, SESSION_NAME, OLD_SESSION_TITLE }.Contains(name, StringComparer.OrdinalIgnoreCase);
     }
 
     public static string KeyPrefix(AgentKind kind)
@@ -99,7 +109,7 @@ public static class MasterAgent
         var live = agents.Where(a => a.Kind == state.Kind && a.IsAlive).ToList();
         var own = state.SessionId is null ? null : live.FirstOrDefault(a => a.SessionId == state.SessionId);
         var started = state is { Kind: AgentKind.Codex, StartingAt: { } at } ? live.FirstOrDefault(a => IsCodexStart(a, at)) : null;
-        var named = live.FirstOrDefault(a => a.Name is NAME or SESSION_NAME);
+        var named = live.FirstOrDefault(a => a.Name is NAME or SESSION_NAME or OLD_SESSION_TITLE);
         return (own ?? started ?? named)?.SessionId;
     }
 
@@ -256,12 +266,12 @@ public static class MasterAgent
 
     public static string FreshCommand(string agentCommand, string sessionId, string promptPath)
     {
-        return $"{agentCommand} --session-id {sessionId} -n {SESSION_NAME} --append-system-prompt-file {Argument(promptPath)}";
+        return $"{agentCommand} --session-id {sessionId} -n {SESSION_NAME} --effort {EFFORT} --append-system-prompt-file {Argument(promptPath)}";
     }
 
     public static string ResumeCommand(string agentCommand, string sessionId, string promptPath)
     {
-        return $"{agentCommand} --resume {sessionId} --append-system-prompt-file {Argument(promptPath)}";
+        return $"{agentCommand} --resume {sessionId} --effort {EFFORT} --append-system-prompt-file {Argument(promptPath)}";
     }
 
     /// <summary>
@@ -271,12 +281,12 @@ public static class MasterAgent
     /// </summary>
     public static string CodexFreshScript(string agentCommand, string promptPath)
     {
-        return $"@echo off\r\n{agentCommand} -c \"developer_instructions={CodexInstructions(promptPath)}\" \"{CODEX_START_MARK} read {promptPath} and follow it.\"\r\n";
+        return $"@echo off\r\n{agentCommand} -c model_reasoning_effort={EFFORT} -c \"developer_instructions={CodexInstructions(promptPath)}\" \"{CODEX_START_MARK} read {promptPath} and follow it.\"\r\n";
     }
 
     public static string CodexResumeScript(string agentCommand, string threadId, string promptPath)
     {
-        return $"@echo off\r\n{agentCommand} resume -c \"developer_instructions={CodexInstructions(promptPath)}\" {threadId}\r\n";
+        return $"@echo off\r\n{agentCommand} resume -c model_reasoning_effort={EFFORT} -c \"developer_instructions={CodexInstructions(promptPath)}\" {threadId}\r\n";
     }
 
     public static string CodexScriptPath(string folder)

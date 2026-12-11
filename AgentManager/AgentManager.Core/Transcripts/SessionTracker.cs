@@ -28,6 +28,8 @@ public sealed class SessionTracker
 
     private readonly List<PromptLine> prompts = [];
 
+    private int promptsSeen;
+
     private DateTimeOffset? cursor;
 
     public DateTimeOffset? FirstEventAt { get; private set; }
@@ -37,6 +39,9 @@ public sealed class SessionTracker
     public DateTimeOffset? LastPromptAt { get; private set; }
 
     public DateTimeOffset? TurnEndedAt { get; private set; }
+
+    /// <summary>When its current or last turn began: a prompt, or a wake after its turn had ended (a notification, a message, the Stop hook).</summary>
+    public DateTimeOffset? TurnStartedAt { get; private set; }
 
     public DateTimeOffset? LastTextAt { get; private set; }
 
@@ -85,6 +90,11 @@ public sealed class SessionTracker
 
     public void Listen(string callId, string channel)
     {
+        if (endedBackgroundCalls.Contains(callId))
+        {
+            return;
+        }
+
         ListeningOn = channel;
         listenCallId = callId;
     }
@@ -93,11 +103,42 @@ public sealed class SessionTracker
 
     private readonly Dictionary<string, string> backgroundTaskCalls = [];
 
+    // A command that finishes at once can have its task-notification written before the tool call that started it.
+    private readonly HashSet<string> endedBackgroundCalls = [];
+
     private readonly Dictionary<string, DateTimeOffset> backgroundServers = [];
+
+    private readonly Dictionary<string, (DateTimeOffset At, string Detail, DateTimeOffset? Expires)> backgroundMonitors = [];
 
     public void BackgroundStart(string callId, DateTimeOffset at, bool isServer = false)
     {
+        if (endedBackgroundCalls.Contains(callId))
+        {
+            return;
+        }
+
         (isServer ? backgroundServers : backgroundCalls)[callId] = at;
+    }
+
+    /// <summary>A Claude <c>Monitor</c>: it streams events until it ends with a final <c>&lt;task-notification&gt;</c> or a <c>TaskStop</c>, like a background command.</summary>
+    public void MonitorStart(string callId, DateTimeOffset at, string detail)
+    {
+        if (!endedBackgroundCalls.Contains(callId))
+        {
+            backgroundMonitors[callId] = (at, detail, null);
+        }
+    }
+
+    /// <summary>
+    /// A monitor that is not persistent stops by itself after its timeout, and its notice of that is only an event (<c>[Monitor expired
+    /// ...]</c>, no final status), which can also be lost; so it counts as running only until then.
+    /// </summary>
+    public void MonitorTimeout(string callId, TimeSpan timeout)
+    {
+        if (backgroundMonitors.TryGetValue(callId, out var monitor))
+        {
+            backgroundMonitors[callId] = monitor with { Expires = monitor.At + timeout };
+        }
     }
 
     public void BackgroundTaskId(string callId, string taskId)
@@ -107,8 +148,10 @@ public sealed class SessionTracker
 
     public void BackgroundEnd(string callId)
     {
+        endedBackgroundCalls.Add(callId);
         backgroundCalls.Remove(callId);
         backgroundServers.Remove(callId);
+        backgroundMonitors.Remove(callId);
         if (listenCallId == callId)
         {
             ListeningOn = null;
@@ -135,6 +178,21 @@ public sealed class SessionTracker
         return backgroundServers.Values.Count(started => started >= processStart);
     }
 
+    public int RunningMonitorsSince(DateTimeOffset processStart, DateTimeOffset now)
+    {
+        return RunningMonitors(processStart, now).Count();
+    }
+
+    public string? MonitorDetailSince(DateTimeOffset processStart, DateTimeOffset now)
+    {
+        return RunningMonitors(processStart, now).OrderByDescending(monitor => monitor.At).Select(monitor => monitor.Detail).FirstOrDefault();
+    }
+
+    private IEnumerable<(DateTimeOffset At, string Detail, DateTimeOffset? Expires)> RunningMonitors(DateTimeOffset processStart, DateTimeOffset now)
+    {
+        return backgroundMonitors.Values.Where(monitor => monitor.At >= processStart && !(monitor.Expires <= now));
+    }
+
     public string? ListeningSince(DateTimeOffset processStart)
     {
         var isFromAGoneProcess = listenCallId is not null && backgroundCalls.TryGetValue(listenCallId, out var started) && started < processStart;
@@ -142,6 +200,9 @@ public sealed class SessionTracker
     }
 
     public string? PendingQuestionId { get; private set; }
+
+    /// <summary>When the user last answered a question the agent blocked on: its call returned. A typed prompt is <see cref="Prompt"/>.</summary>
+    public DateTimeOffset? AnsweredAt { get; private set; }
 
     public long Input { get; private set; }
 
@@ -168,6 +229,7 @@ public sealed class SessionTracker
     {
         Touch(at);
         LastPromptAt = at;
+        TurnStartedAt = at;
         TurnOpen = true;
         TurnEndedAt = null;
         QuestionText = null;
@@ -177,7 +239,7 @@ public sealed class SessionTracker
         {
             FirstPrompt ??= Json.OneLine(text, 120);
             LastPromptText = Json.OneLine(text, 160);
-            prompts.Add(new PromptLine(at, Json.OneLine(text, 400)));
+            prompts.Add(new PromptLine(at, Json.OneLine(text, 400), ++promptsSeen));
             if (prompts.Count > RECENT_PROMPTS)
             {
                 prompts.RemoveAt(0);
@@ -237,6 +299,20 @@ public sealed class SessionTracker
         QuestionAt = at;
     }
 
+    /// <summary>The user answered the question the agent blocked on while the call it held goes on running (an approval granted).</summary>
+    public void Answered(DateTimeOffset at)
+    {
+        if (PendingQuestionId is null)
+        {
+            return;
+        }
+
+        AnsweredAt = at;
+        PendingQuestionId = null;
+        QuestionText = null;
+        QuestionAt = null;
+    }
+
     public void AskAsync(DateTimeOffset at, string question)
     {
         QuestionText = question;
@@ -261,6 +337,7 @@ public sealed class SessionTracker
         {
             backgroundCalls.Remove(id);
             backgroundServers.Remove(id);
+            backgroundMonitors.Remove(id);
         }
 
         if (listenCallId == id && !backgroundCalls.ContainsKey(id))
@@ -271,6 +348,7 @@ public sealed class SessionTracker
 
         if (PendingQuestionId == id)
         {
+            AnsweredAt = at;
             PendingQuestionId = null;
             QuestionText = null;
             QuestionAt = null;
@@ -325,8 +403,13 @@ public sealed class SessionTracker
     }
 
     /// <summary>The agent runs again after its turn ended with no prompt to say so: a notification woke it, or it is calling the model.</summary>
-    public void TurnResumed()
+    public void TurnResumed(DateTimeOffset? at = null)
     {
+        if (!TurnOpen)
+        {
+            TurnStartedAt = at ?? LastEventAt;
+        }
+
         TurnOpen = true;
     }
 

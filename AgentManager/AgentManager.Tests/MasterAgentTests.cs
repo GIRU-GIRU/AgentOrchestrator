@@ -5,7 +5,7 @@ using AgentManager.Core.State;
 namespace AgentManager.Tests;
 
 /// <summary>
-/// The one agent the manager keeps for the user: closing him gets rid of him until New MASTER AGENT, a PC restart
+/// The one Claude the manager keeps for the user: closing him gets rid of him until New MASTER AGENT, a PC restart
 /// brings him back with his conversation, and there is never a second.
 /// </summary>
 public sealed class MasterAgentTests
@@ -16,7 +16,7 @@ public sealed class MasterAgentTests
 
     private static readonly DateTimeOffset EARLIER_LOGON = NOW.AddDays(-1);
 
-    private const string SESSION = "11111111-1111-1111-1111-111111111111";
+    private const string SESSION = "aaaaaaaa-1111-1111-1111-111111111111";
 
     private static MasterAgentState Running(DateTimeOffset? logon = null)
     {
@@ -371,7 +371,7 @@ public sealed class MasterAgentTests
     [Fact]
     public void ASessionNamedForHimUnderAnyOfHisNamesIsAdopted()
     {
-        foreach (var name in new[] { "MASTER AGENT", "MASTER_AGENT" })
+        foreach (var name in new[] { "MASTER AGENT", "MASTER_AGENT", "Master Agent" })
         {
             Assert.Equal("named", MasterAgent.RunningSession(new MasterAgentState(), [Agent("named", name)]));
         }
@@ -398,8 +398,8 @@ public sealed class MasterAgentTests
         var fresh = MasterAgent.FreshCommand("claude", SESSION, "C:/Publish/MasterAgent/master-agent-prompt.md");
         var resume = MasterAgent.ResumeCommand("claude", SESSION, "C:/Publish/MasterAgent/master-agent-prompt.md");
 
-        Assert.Equal($"claude --session-id {SESSION} -n MASTER_AGENT --append-system-prompt-file C:/Publish/MasterAgent/master-agent-prompt.md", fresh);
-        Assert.Equal($"claude --resume {SESSION} --append-system-prompt-file C:/Publish/MasterAgent/master-agent-prompt.md", resume);
+        Assert.Equal($"claude --session-id {SESSION} -n MASTER_AGENT --effort medium --append-system-prompt-file C:/Publish/MasterAgent/master-agent-prompt.md", fresh);
+        Assert.Equal($"claude --resume {SESSION} --effort medium --append-system-prompt-file C:/Publish/MasterAgent/master-agent-prompt.md", resume);
     }
 
     [Fact]
@@ -444,9 +444,9 @@ public sealed class MasterAgentTests
     [Fact]
     public void TheProjectIsTwoFoldersAboveTheOrchestratorState()
     {
-        var expected = Path.GetFullPath("C:/Projects/MyGame");
+        var expected = Path.GetFullPath("C:/Work/MyProject");
 
-        Assert.Equal(expected, AgentHub.ProjectOf("C:/Projects/MyGame/Saved/Orchestration"));
+        Assert.Equal(expected, AgentHub.ProjectOf("C:/Work/MyProject/Saved/Orchestration"));
     }
 
     private static AgentSnapshot CodexThread(string threadId, string firstPrompt, DateTimeOffset firstEvent, bool alive = true)
@@ -463,7 +463,7 @@ public sealed class MasterAgentTests
             HasPrompt = true,
             FirstEventAt = firstEvent,
             StartedAt = firstEvent,
-            Prompts = [new PromptLine(firstEvent, firstPrompt)],
+            Prompts = [new PromptLine(firstEvent, firstPrompt, 1)],
             TranscriptPath = "r.jsonl",
             ResumeCommand = "codex resume " + threadId,
         };
@@ -490,7 +490,7 @@ public sealed class MasterAgentTests
         var state = new MasterAgentState();
         MasterAgent.BeginFresh(state, AgentKind.Codex, null, "C:/MyProject", LOGON, NOW);
         var before = CodexThread("old", MasterAgent.CODEX_START_MARK + " read it", NOW.AddMinutes(-5));
-        var other = CodexThread("other", "fix the login", NOW.AddSeconds(3));
+        var other = CodexThread("other", "fix the footer", NOW.AddSeconds(3));
         var claudeNamed = Agent(SESSION, MasterAgent.SESSION_NAME);
         var his = CodexThread("his", MasterAgent.CODEX_START_MARK + " read it", NOW.AddSeconds(4));
 
@@ -526,12 +526,13 @@ public sealed class MasterAgentTests
     [Fact]
     public void ACodexWindowCarriesHisRoleAndHisMark()
     {
-        var script = MasterAgent.CodexFreshScript("codex", "C:/Tools/master-agent-prompt.md");
-        var resume = MasterAgent.CodexResumeScript("codex", "t1", "C:/Tools/master-agent-prompt.md");
+        var script = MasterAgent.CodexFreshScript("codex", "C:/AM/master-agent-prompt.md");
+        var resume = MasterAgent.CodexResumeScript("codex", "t1", "C:/AM/master-agent-prompt.md");
 
         Assert.Contains("-c \"developer_instructions=", script);
-        Assert.Contains("\"" + MasterAgent.CODEX_START_MARK + " read C:/Tools/master-agent-prompt.md", script);
-        Assert.Contains("codex resume -c \"developer_instructions=", resume);
+        Assert.Contains("\"" + MasterAgent.CODEX_START_MARK + " read C:/AM/master-agent-prompt.md", script);
+        Assert.Contains("codex resume -c model_reasoning_effort=medium -c \"developer_instructions=", resume);
+        Assert.Contains("codex -c model_reasoning_effort=medium ", script);
         Assert.EndsWith(" t1\r\n", resume);
     }
 
@@ -551,13 +552,13 @@ public sealed class MasterAgentTests
     public void AStateFileFromBeforeTheChoiceIsAClaude()
     {
         var path = Path.Combine(Path.GetTempPath(), "am-master-kind-" + Guid.NewGuid().ToString("N") + ".json");
-        File.WriteAllText(path, """{"MasterAgent":{"IsWanted":true,"SessionId":"11111111-1111-1111-1111-111111111111"}}""");
+        File.WriteAllText(path, """{"MasterAgent":{"IsWanted":true,"SessionId":"aaaaaaaa-1111-1111-1111-111111111111"}}""");
         try
         {
             var state = ManagerStore.Load(path).Read(data => data.MasterAgent);
 
             Assert.Equal(AgentKind.Claude, state.Kind);
-            Assert.Equal("claude:11111111-1111-1111-1111-111111111111", MasterAgent.KeyOf(state));
+            Assert.Equal("claude:aaaaaaaa-1111-1111-1111-111111111111", MasterAgent.KeyOf(state));
         }
         finally
         {

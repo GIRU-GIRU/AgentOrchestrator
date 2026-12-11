@@ -25,9 +25,9 @@ public sealed class FileHoldersTests
     }
 
     /// <summary>
-    /// A process opening the file between the Restart Manager's two list calls fails the second one, and that must not read
-    /// as nobody holding it, or a running Codex would flash a closed card whenever a second manager or a <c>tail</c> read
-    /// its rollout.
+    /// A process opening the file between the Restart Manager's two list calls failed the second one (21 of 43 queries in
+    /// one measurement), and that read as nobody holding it: a running Codex flashed a closed card whenever a second manager
+    /// or a <c>tail</c> read its rollout.
     /// </summary>
     [Fact]
     public void HolderIsStillFoundWhileAnotherProcessKeepsOpeningTheFile()

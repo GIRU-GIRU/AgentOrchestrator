@@ -169,7 +169,7 @@ public:
 	bool RequestTakeEditor(const FString& Reason);
 	bool IsTakeArmed() const;
 
-	/** What a click on Take editor does. InOutArmedAt is 0 while nothing is armed, on the same clock as Now. Pure, so Orch.SelfTest can drive it without a real hold. */
+	/** What a click on Take editor does. InOutArmedAt is 0 while nothing is armed, on the same clock as Now. Pure, so AgentOrchestrator.SelfTest can drive it without a real hold. */
 	static EOrchestratorTakeClick DecideTakeClick(bool bWouldPauseSomeone, double Now, double& InOutArmedAt);
 
 	void ReleaseEditor();

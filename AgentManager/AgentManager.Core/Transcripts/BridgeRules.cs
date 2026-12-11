@@ -19,7 +19,7 @@ public static partial class BridgeRules
 
     private const string CODEX = "Codex";
 
-    private const string NAMED_OWNER = "agent:";
+    public const string NAMED_OWNER = "agent:";
 
     private const string ASTRA_OWNER = NAMED_OWNER + "astra-";
 
@@ -29,8 +29,9 @@ public static partial class BridgeRules
 
     /// <summary>
     /// A channel shows on a card only with another agent still on it, and only while it is in use: a message within
-    /// <see cref="QUIET_AFTER"/>, or the agent waiting on it by name. A bare <c>inbox --wait</c> names no channel and is often for
-    /// a direct message, so it keeps none alive.
+    /// <see cref="QUIET_AFTER"/>, the agent waiting on it by name, or a peer working on what was handed to it (an Astra can build
+    /// for over an hour before it posts). A bare <c>inbox --wait</c> names no channel and is often for a direct message, so it keeps
+    /// none alive.
     /// </summary>
     public static bool IsLive(BridgeInfo bridge, string? listeningOn, DateTimeOffset now)
     {
@@ -40,7 +41,7 @@ public static partial class BridgeRules
         }
 
         var isRecent = bridge.LastAt is { } last && now - last < QUIET_AFTER;
-        return isRecent || listeningOn == bridge.Channel;
+        return isRecent || listeningOn == bridge.Channel || bridge.Peers.Any(p => p.IsWorking);
     }
 
     /// <summary>The live channels, newest first: a card shows the first and counts the rest.</summary>
@@ -118,6 +119,18 @@ public static partial class BridgeRules
         return owner.StartsWith(NAMED_OWNER, StringComparison.Ordinal) ? null : AgentKind.Claude;
     }
 
+    /// <summary>The owner astra.py gives the window it opens on a channel: the agent the channel's job is handed to.</summary>
+    public static string AstraOwnerOf(string channel)
+    {
+        return ASTRA_OWNER + channel;
+    }
+
+    /// <summary>The app-server daemon's owner, which every Codex window shares; an Astra's own <c>agent:astra-&lt;work&gt;</c> owner is its real identity.</summary>
+    public static bool IsSharedCodexOwner(string owner)
+    {
+        return owner.StartsWith(CODEX_OWNER, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// Who the user is talking about. Every Astra is "Astra", whichever window and however it joined; a Codex thread's title is its
     /// first prompt ("Run orch inbox command"), so an Astra thread never goes by it.
@@ -138,6 +151,17 @@ public static partial class BridgeRules
         return cardName ?? (owner.StartsWith(CODEX_OWNER, StringComparison.Ordinal) ? CODEX : ownerName);
     }
 
+    /// <summary>
+    /// The member a channel is the mailbox of: the one whose own address is the channel's name (<c>agent:master-agent</c> on
+    /// <c>master-agent</c>, a dispatched worker's <c>agent:work-&lt;work&gt;</c>, a <c>claude:&lt;pid&gt;:&lt;ticks&gt;</c> owner
+    /// messaged directly). The orchestrator makes every sender a member, so the others only wrote to that one and are not bridged to
+    /// it or to one another: three agents that had each written to the Master Agent showed as bridged. Null for a work channel, whose Astra is <c>agent:astra-&lt;work&gt;</c>.
+    /// </summary>
+    public static string? MailboxOwner(string channel, IEnumerable<string> members)
+    {
+        return members.FirstOrDefault(member => member == channel || member == NAMED_OWNER + channel);
+    }
+
     /// <summary>Who a post on a channel reaches: everyone on it but the sender, each name once. The channel's own name says nothing about who is listening.</summary>
     public static string Audience(IReadOnlyDictionary<string, string> members, string? sender)
     {
@@ -153,8 +177,14 @@ public static partial class BridgeRules
     /// <summary>What an astra.py window is called. Codex titles a thread from its first prompt in words of its own ("Run orch inbox command"), which tell the user nothing.</summary>
     public static string? AstraTitle(string? firstPrompt)
     {
+        return AstraChannel(firstPrompt) is { } channel ? ASTRA + TITLE_SEPARATOR + channel : null;
+    }
+
+    /// <summary>The channel an astra.py window was opened for, from its join line (<c>join_prompt</c> in astra.py).</summary>
+    public static string? AstraChannel(string? firstPrompt)
+    {
         var match = AstraJoinLine().Match(firstPrompt ?? "");
-        return match.Success ? ASTRA + TITLE_SEPARATOR + match.Groups["channel"].Value : null;
+        return match.Success ? match.Groups["channel"].Value : null;
     }
 
     /// <summary>

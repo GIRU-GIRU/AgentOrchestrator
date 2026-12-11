@@ -1,0 +1,19 @@
+{
+  "name": "agent-orchestrator-mods",
+  "owner": {
+    "name": "Agent Orchestrator"
+  },
+  "description": "Claude Code mods kept with Agent Orchestrator: a medieval thinking line and a horned-helmet welcome banner.",
+  "plugins": [
+    {
+      "name": "slayer-think",
+      "source": "./slayer-think",
+      "description": "Slayer Think: a medieval thinking line."
+    },
+    {
+      "name": "slayer-banner",
+      "source": "./slayer-banner",
+      "description": "Slayer Banner: a horned helmet on the welcome screen."
+    }
+  ]
+}

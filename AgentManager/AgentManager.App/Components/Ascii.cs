@@ -125,7 +125,9 @@ public static class Ascii
             hash = hash * 31 + c;
         }
 
-        return PALETTE[hash % PALETTE.Length];
+        // A skin may set --who-0 .. --who-9; with none set, the default hue shows.
+        var index = hash % (uint)PALETTE.Length;
+        return $"var(--who-{index}, {PALETTE[index]})";
     }
 
     public static string Label(Activity activity)
@@ -164,6 +166,7 @@ public static class Ascii
         return state switch
         {
             AgentState.NeedsInput => "s-input",
+            AgentState.AwaitingTest => "s-await-test",
             AgentState.Asked => "s-asked",
             AgentState.LaneBlocked => "s-lane",
             AgentState.UsingEditor => "s-editor",
@@ -180,6 +183,7 @@ public static class Ascii
         return agent.State switch
         {
             AgentState.NeedsInput => "",
+            AgentState.AwaitingTest => "◎ WAITING ON YOU TO TEST",
             AgentState.Asked => "? ASKED",
             AgentState.LaneBlocked => agent.Lane?.Paused == true ? "⏸ PAUSED" : "⧗ QUEUED",
             AgentState.UsingEditor => "▶ " + (agent.Lane is { HoldsLane: true, HeldKind: { } kind } ? kind.ToUpperInvariant() : "EDITOR"),
