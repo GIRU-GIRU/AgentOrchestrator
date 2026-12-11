@@ -8,16 +8,16 @@ Guidance for agents working on this repository, and for setting it up for the pe
 
 | Part | Path | Owning doc |
 |---|---|---|
-| The orchestrator: CLI, Claude Code hooks and daemon in one Native AOT exe over one SQLite db; `orch.cmd` runs the installed exe from a per-version copy | `.claude/scripts/orch.cmd` → `orch/bin/orch.exe` (built, never committed) | `.claude/scripts/orchestration.md` (*The orchestrator's code*) |
-| `orch.exe`'s source and its tests | `AgentManager/AgentManager.Orchestrator/`, `AgentManager/Orch/`, `AgentManager/AgentManager.Orchestrator.Tests/`, `.claude/scripts/tests/orch_exe_test.py` | `agent-manager` skill (`references/orchestrator-port.md`) |
-| Editor helpers it and the skills call (`ue_python.py`, `editor_rebuild.py`, `wait_result.py`, `pie_ready_probe.py`), the engine lookup (`engine_check.py`) and the Perforce sync behind Agent Manager's sync bar (`sync.py`) | `.claude/scripts/tools/` | their docstrings |
+| The orchestrator: CLI, Claude Code hooks and daemon in one Native AOT exe over one SQLite db; `orch.cmd` runs the installed exe from a per-version copy | `Tools/Orchestrator/orch.cmd` → `orch/bin/orch.exe` (built, never committed) | `Tools/Orchestrator/orchestration.md` (*The orchestrator's code*) |
+| `orch.exe`'s source and its tests | `AgentManager/AgentManager.Orchestrator/`, `AgentManager/Orch/`, `AgentManager/AgentManager.Orchestrator.Tests/`, `Tools/Orchestrator/tests/orch_exe_test.py` | `agent-manager` skill (`references/orchestrator-port.md`) |
+| Editor helpers it and the skills call (`ue_python.py`, `editor_rebuild.py`, `wait_result.py`, `pie_ready_probe.py`), the engine lookup (`engine_check.py`) and the Perforce sync behind Agent Manager's sync bar (`sync.py`) | `Tools/Orchestrator/tools/` | their docstrings |
 | Agent Manager: a WPF + Blazor app showing every agent as a card on a canvas | `AgentManager/` | `agent-manager` skill; `AgentManager/README.md` for users |
 | The Unreal Editor plugin: toolbar chip, *Agent Orchestrator* tab, *Take editor* | `AgentOrchestratorPlugin/` | `orchestration.md`, *The editor panel* |
 | The MASTER AGENT: the one supervising agent Agent Manager keeps | `AgentManager.App/MasterAgent/`, `.claude/skills/master-agent/` | `master-agent` skill |
 | The SFX recorder in Agent Manager (`s`), its headless agent and the `sfx` MCP server other agents export through | `AgentManager.Core/Sfx/`, `AgentManager.App/SfxAgent/`, `AgentManager/SfxMcp/` | `agent-manager` skill (`references/sfx-recorder.md`); `sfx-recorder` skill for agents using it |
 | Two Claude Code mods (Slayer Think, Slayer Banner) as a plugin marketplace | `ClaudeMods/` | `ClaudeMods/README.md` |
 
-The tools run from inside a host project (`.claude/` at its root, the plugin under `Plugins/AgentOrchestrator`). **The project is found, never named:** the single `*.uproject` in the folder that holds `.claude/`, or the one `ORCH_UPROJECT` names; its stem gives `<Name>Editor`, `<Name>Client` / `<Name>Server` and `Saved/Logs/<Name>.log`. Environment switches are `ORCH_*`.
+The tools run from inside a host project (`Tools/Orchestrator/` at its root, the plugin under `Plugins/AgentOrchestrator`). **The project is found, never named:** the single `*.uproject` in the folder that contains `Tools/Orchestrator/`, or the one `ORCH_UPROJECT` names; its stem gives `<Name>Editor`, `<Name>Client` / `<Name>Server` and `Saved/Logs/<Name>.log`. Environment switches are `ORCH_*`.
 
 ## Setting it up for the person (start here when asked)
 
@@ -37,8 +37,8 @@ When someone who cloned this repo asks you to set it up, or what to do, go throu
    claude plugin install slayer-banner@agent-orchestrator-mods --scope user
    ```
    New sessions show them. `ClaudeMods/README.md` has the rest.
-4. Install the orchestrator into their project, following the README's *Install the orchestrator into a UE project* (it has every file's contents): copy `.claude\scripts` and `.claude\skills` into `<YourProject>\.claude\` (`robocopy <repo>\.claude\scripts <YourProject>\.claude\scripts /E`, same for `skills`), build and install `orch.exe` there with `AgentManager\publish-orch.cmd --install <YourProject>` (again after every update of this repo), write `<YourProject>\.claude\settings.local.json` with the hooks (each one `.claude/scripts/orch.cmd hook <Event>`), set `bRemoteExecution=True` in `<YourProject>\Config\DefaultEngine.ini`, and add the `orch.cmd` line to their `CLAUDE.md` and `AGENTS.md`.
-   With one `.uproject` in the folder nothing else is needed. Otherwise set these for their user and restart their agent sessions: `setx ORCH_UPROJECT "<YourProject>\<YourProject>.uproject"` when there are several `.uproject` files, `setx UE_ROOT "<engine folder>"` (the folder with `Engine\` in it) when the engine isn't where `EngineAssociation` points. `ORCH_STATE` only moves the state folder away from `<YourProject>\Saved\Orchestration`. Check with `<YourProject>\.claude\scripts\orch.cmd status`.
+4. Install the orchestrator into their project, following the README's *Install the orchestrator into a UE project* (it has every file's contents): copy `Tools/Orchestrator/` to the same location in the project, build and install the executable with `AgentManager\publish-orch.cmd --install <YourProject>`, and verify it with `Tools/Orchestrator/orch.cmd status`. Add the shared CLI instructions to each client's instruction file. For Claude Code, optionally copy the skills into the project's `.claude/skills/` and set up the hooks in `.claude/settings.local.json` as the README shows. Enable Python remote execution if the project uses the editor helpers.
+   With one `.uproject` in the folder nothing else is needed. Otherwise set these for their user and restart their agent sessions: `setx ORCH_UPROJECT "<YourProject>\<YourProject>.uproject"` when there are several `.uproject` files, `setx UE_ROOT "<engine folder>"` (the folder with `Engine\` in it) when the engine isn't where `EngineAssociation` points. `ORCH_STATE` only moves the state folder away from `<YourProject>\Saved\Orchestration`. Check with `<YourProject>\Tools\Orchestrator\orch.cmd status`.
 5. Install the editor plugin: `robocopy <repo>\AgentOrchestratorPlugin <YourProject>\Plugins\AgentOrchestrator /E`, add `{ "Name": "AgentOrchestrator", "Enabled": true }` to the `.uproject`'s `Plugins`, and build the editor target with the editor closed (or let the editor build it on launch):
    ```
    "<engine folder>\Engine\Build\BatchFiles\Build.bat" <YourProject>Editor Win64 Development -Project="<YourProject>\<YourProject>.uproject" -waitmutex
@@ -58,7 +58,7 @@ When someone who cloned this repo asks you to set it up, or what to do, go throu
 | Part | Build | Test |
 |---|---|---|
 | Agent Manager (.NET 10, Windows) | `dotnet build AgentManager/AgentManager.sln` (warnings are errors) | `dotnet test AgentManager/AgentManager.Tests`; a UI change is also looked at with `--screenshot` on scratch data (`agent-manager` skill, *Verifying a change*) |
-| Orchestrator (.NET 10, Native AOT) | `dotnet build AgentManager/Orch/Orch.csproj` (warnings are errors); `AgentManager/publish-orch.cmd --install` publishes the AOT exe and installs it in this repo's `.claude/scripts/orch/bin` (git-ignored) | `dotnet test AgentManager/AgentManager.Orchestrator.Tests`, then `python .claude/scripts/tests/orch_exe_test.py` (the installed exe as real processes; sandboxed: temp state, no daemon, no editor) |
+| Orchestrator (.NET 10, Native AOT) | `dotnet build AgentManager/Orch/Orch.csproj` (warnings are errors); `AgentManager/publish-orch.cmd --install` publishes the AOT exe and installs it in this repo's `Tools/Orchestrator/orch/bin` (git-ignored) | `dotnet test AgentManager/AgentManager.Orchestrator.Tests`, then `python Tools/Orchestrator/tests/orch_exe_test.py` (the installed exe as real processes; sandboxed: temp state, no daemon, no editor) |
 | Editor plugin (UE 5 C++) | the host project's `<Name>Editor` target, once its `.uproject` enables the plugin | `AgentOrchestrator.SelfTest` in a running editor (`master-agent` skill) |
 | Skill scripts | nothing | `python -m py_compile <file>` |
 | Claude Code mods | nothing | `claude plugin validate ClaudeMods` and `claude plugin test ClaudeMods/<mod>` |
@@ -85,4 +85,4 @@ Load the skill a task touches before opening its files. A Codex reads `.claude/s
 | [ai-bridge](.claude/skills/ai-bridge/SKILL.md) | agents messaging each other: `msg --to <work>`, `inbox <work> --wait`, `--as <name>`, handing a job to an Astra |
 | [all](.claude/skills/all/SKILL.md) | `/all <message>` to every other live agent |
 | [sfx-recorder](.claude/skills/sfx-recorder/SKILL.md) | using the user's recorded sounds in a project: the `sfx` MCP tools (`sfx_list`, `sfx_export`), the recorder's exports, the brief the recorder hands a project agent |
-| [orchestration.md](.claude/scripts/orchestration.md) (read it whole) | the orchestrator itself: commands, grants, the queue, the turn clock, reclaiming, PIE ownership, the user's hold, tasks, the inbox, the editor panel, Codex without hooks, installation |
+| [orchestration.md](Tools/Orchestrator/orchestration.md) (read it whole) | the orchestrator itself: commands, grants, the queue, the turn clock, reclaiming, PIE ownership, the user's hold, tasks, the inbox, the editor panel, Codex without hooks, installation |

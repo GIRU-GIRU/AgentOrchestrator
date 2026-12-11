@@ -1,6 +1,6 @@
 """Records what the editor process is doing after it has closed its log and before it exits, for an editor that lingers on every restart.
 
-    python .claude/skills/master-agent/linger_sample.py [--minutes 60]     run in the background; it only reads
+    python Tools/Orchestrator/master-agent/linger_sample.py [--minutes 60]     run in the background; it only reads
 
 Waits for `Log file closed` at the end of the editor log (Saved/Logs/<Name>.log, <Name> being the project's .uproject), then samples
 threads and modules a few times, with stacks from a non-invasive cdb attach when cdb is installed, and writes

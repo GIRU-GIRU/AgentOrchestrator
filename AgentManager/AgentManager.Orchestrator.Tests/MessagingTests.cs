@@ -21,7 +21,7 @@ public sealed class MessagingTests : IDisposable
         Assert.Equal((0, "SENT to " + OrchHarness.Owner(200) + "\n"), h.Cli(100, "msg", "--to", "menu FIX", "  ship it  "));
         var res = h.Post(200, "Read");
         var context = (string)((PyDict)res!["hookSpecificOutput"]!)["additionalContext"]!;
-        Assert.Equal("[orchestrator] Message from Alice [" + OrchHarness.Owner(100) + "]:\nship it\n(reply with: .claude/scripts/orch.cmd msg --to " + OrchHarness.Owner(100) + " \"...\")", context);
+        Assert.Equal("[orchestrator] Message from Alice [" + OrchHarness.Owner(100) + "]:\nship it\n(reply with: Tools/Orchestrator/orch.cmd msg --to " + OrchHarness.Owner(100) + " \"...\")", context);
         var body = context["[orchestrator] ".Length..];
         var m = Regex.Match(body, @"^Message from (?<name>.*?) ?\[(?<owner>[^\]]+)\]:\r?\n(?<body>.*)$", RegexOptions.Singleline);
         Assert.True(m.Success);
@@ -79,7 +79,7 @@ public sealed class MessagingTests : IDisposable
         Assert.DoesNotContain("You are on the", output);
         (_, output) = h.Cli(200, "inbox", "menu-work");
         Assert.StartsWith("[orchestrator] You are on the menu-work channel", output);
-        Assert.Contains("[orchestrator] Message on menu-work from  [" + OrchHarness.Owner(100) + "]:\nfirst\n(reply with: .claude/scripts/orch.cmd msg --to menu-work \"...\", wait with: .claude/scripts/orch.cmd inbox menu-work --wait 540)", output);
+        Assert.Contains("[orchestrator] Message on menu-work from  [" + OrchHarness.Owner(100) + "]:\nfirst\n(reply with: Tools/Orchestrator/orch.cmd msg --to menu-work \"...\", wait with: Tools/Orchestrator/orch.cmd inbox menu-work --wait 540)", output);
         h.Cli(300, "--as", "Codex Bob", "inbox", "menu-work");
         Assert.Equal((0, "SENT to " + OrchHarness.Owner(200) + ", agent:codex bob\n"), h.Cli(100, "msg", "--to", "menu-work", "second"));
         (_, output) = h.Cli(300, "--as", "codex bob", "inbox", "menu-work");

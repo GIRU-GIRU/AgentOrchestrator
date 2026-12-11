@@ -47,7 +47,7 @@ public static partial class LimitRecovery
     public static string AstraPrompt(string channel)
     {
         var name = "astra-" + channel;
-        return $"Run .claude/scripts/orch.cmd --as {name} inbox {channel} and do what it says. Put --as {name} before the command word on every orch.cmd call in this job. {CARRY_ON}";
+        return $"Run Tools/Orchestrator/orch.cmd --as {name} inbox {channel} and do what it says. Put --as {name} before the command word on every orch.cmd call in this job. {CARRY_ON}";
     }
 
     /// <summary>The Astras a daemon restart could cost: running, or stopped on the limit. One per channel, whatever number of cards a channel has had.</summary>

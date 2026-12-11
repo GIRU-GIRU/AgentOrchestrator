@@ -1,13 +1,13 @@
 """Hands a bridge channel to a new Astra: a Codex window in the project whose first prompt is the channel's join line.
 
-    python .claude/skills/master-agent/astra.py <channel>            open it and wait until it has joined
-    python .claude/skills/master-agent/astra.py --waiting            list the channels nobody has joined
-    python .claude/skills/master-agent/astra.py --again <channel>    a new window for a channel whose Astra has gone (a restart)
-    python .claude/skills/master-agent/astra.py --resume <channel> <thread>  a window on that Astra's own thread, for Agent Manager after the usage limit moved the account
-    python .claude/skills/master-agent/astra.py --model <channel> <slug>  every window opened for it runs that Codex model (set before the brief goes up)
-    python .claude/skills/master-agent/astra.py --type <pid> <text>  wake an idle Astra window with a prompt
-    python .claude/skills/master-agent/astra.py --keep <channel>     hold its Astra open: watch.py never closes it
-    python .claude/skills/master-agent/astra.py --keep-off <channel> let watch.py close it again once its job looks done
+    python Tools/Orchestrator/master-agent/astra.py <channel>            open it and wait until it has joined
+    python Tools/Orchestrator/master-agent/astra.py --waiting            list the channels nobody has joined
+    python Tools/Orchestrator/master-agent/astra.py --again <channel>    a new window for a channel whose Astra has gone (a restart)
+    python Tools/Orchestrator/master-agent/astra.py --resume <channel> <thread>  a window on that Astra's own thread, for Agent Manager after the usage limit moved the account
+    python Tools/Orchestrator/master-agent/astra.py --model <channel> <slug>  every window opened for it runs that Codex model (set before the brief goes up)
+    python Tools/Orchestrator/master-agent/astra.py --type <pid> <text>  wake an idle Astra window with a prompt
+    python Tools/Orchestrator/master-agent/astra.py --keep <channel>     hold its Astra open: watch.py never closes it
+    python Tools/Orchestrator/master-agent/astra.py --keep-off <channel> let watch.py close it again once its job looks done
 
 watch.py calls this by itself, so the user never pastes a bridge line or a brief. Codex takes the prompt on its command line; only --type
 types, and only into that one window's console.
@@ -103,7 +103,7 @@ def clean_environment():
 def join_prompt(channel):
 	"""Every Codex window shares the daemon's orchestrator owner and `inbox` drains by owner, so each Astra takes its own name or they read each other's mail."""
 	name = 'astra-' + channel
-	return 'Run .claude/scripts/orch.cmd --as %s inbox %s and do what it says. Put --as %s before the command word on every orch.cmd call in this job.' % (name, channel, name)
+	return 'Run Tools/Orchestrator/orch.cmd --as %s inbox %s and do what it says. Put --as %s before the command word on every orch.cmd call in this job.' % (name, channel, name)
 
 
 def model_file(channel):

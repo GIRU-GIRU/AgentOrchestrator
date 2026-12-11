@@ -132,7 +132,7 @@ public static class LaneProgressRules
         else if (isLaneSyncing)
         {
             shown.Add(new LaneProgress(ProgressKind.Sync, "p4 sync", lane!.Name, 0, 0, null, lane.Since, null, ProgressOutcome.Running,
-                "a plain p4 sync gives no count (.claude/scripts/tools/sync.py does)", "lane-sync:" + lane.Owner + ":" + lane.Since.ToUnixTimeSeconds()));
+                "a plain p4 sync gives no count (Tools/Orchestrator/tools/sync.py does)", "lane-sync:" + lane.Owner + ":" + lane.Since.ToUnixTimeSeconds()));
         }
 
         return shown;

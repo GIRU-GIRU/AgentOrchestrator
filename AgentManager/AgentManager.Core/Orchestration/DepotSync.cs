@@ -5,7 +5,7 @@ namespace AgentManager.Core.Orchestration;
 
 public sealed record DepotChange(int Change, string Who, DateTimeOffset At, string Description);
 
-/// <summary>How far the workspace is behind the depot, from <c>.claude/scripts/tools/sync.py --check</c> (a sync preview, read-only).</summary>
+/// <summary>How far the workspace is behind the depot, from <c>Tools/Orchestrator/tools/sync.py --check</c> (a sync preview, read-only).</summary>
 public sealed record BehindReport(int Have, int Head, int Files, int Content, int Code, int Changes, IReadOnlyList<DepotChange> Recent, string? Error, int Resolves = 0)
 {
     public bool IsBehind => Error is null && Files > 0;
@@ -20,12 +20,12 @@ public sealed record BehindReport(int Have, int Head, int Files, int Content, in
 }
 
 /// <summary>
-/// The workspace's p4 side as the manager sees it: how far it is behind (<c>.claude/scripts/tools/sync.py --check</c>, read-only) and the progress file a sync
+/// The workspace's p4 side as the manager sees it: how far it is behind (<c>Tools/Orchestrator/tools/sync.py --check</c>, read-only) and the progress file a sync
 /// writes. The manager never syncs: its Sync buttons hand the sync to MASTER AGENT (<see cref="SyncHandOff"/>).
 /// </summary>
 public static class DepotSync
 {
-    public static readonly string SCRIPT = Path.Combine(".claude", "scripts", "tools", "sync.py");
+    public static readonly string SCRIPT = Path.Combine("Tools", "Orchestrator", "tools", "sync.py");
 
     public static readonly string PROGRESS_FILE = Path.Combine("progress", "sync.json");
 

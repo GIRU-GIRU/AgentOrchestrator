@@ -12,7 +12,7 @@ namespace AgentManager.Orchestrator;
 /// </summary>
 public sealed partial class Orchestrator
 {
-    public const string ORCH_CMD = ".claude/scripts/orch.cmd";
+    public const string ORCH_CMD = "Tools/Orchestrator/orch.cmd";
     public const int INBOX_POLL_SECONDS = 2;
     public const string CHANNEL_BACKLOG_PREFIX = "channel:";
     public const string CHANNEL_MEMBERS_KEY = "channel_members:";

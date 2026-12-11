@@ -10,7 +10,7 @@ public sealed class FeedFieldsTests : IDisposable
 
     private const string TOOL = "dotnet UnrealBuildTool.dll MyGameEditor Win64 Development";
 
-    private const string REMOTE_PYTHON = "python .claude/scripts/tools/ue_python.py step.py";
+    private const string REMOTE_PYTHON = "python Tools/Orchestrator/tools/ue_python.py step.py";
 
     private readonly OrchHarness h = new();
 
@@ -460,7 +460,7 @@ public sealed class FeedFieldsTests : IDisposable
         Assert.Equal("building", Lane()["activity"]);
         Assert.Equal(true, Lane()["implicit"]);
         h.Post(100);
-        h.Bash(100, "python .claude/scripts/tools/ue_python.py probe.py");
+        h.Bash(100, "python Tools/Orchestrator/tools/ue_python.py probe.py");
         Assert.Equal("using the editor", Lane()["activity"]);
         h.Post(100);
 

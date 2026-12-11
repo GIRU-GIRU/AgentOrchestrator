@@ -7,7 +7,7 @@ public sealed record SyncHandOffPlan(DeliveryRoute Route, string Text, string? N
 /// <summary>
 /// Every Sync button hands the sync to MASTER AGENT: a real sync needs an
 /// agent's judgement (the open editor's assets, writable files, conflicting resolves, the merge notices, the queue), and he runs
-/// <c>.claude/scripts/tools/sync.py</c>, whose progress file the bar reads. The manager never runs <c>sync.py</c> itself; with no MASTER AGENT to take it, nothing syncs.
+/// <c>Tools/Orchestrator/tools/sync.py</c>, whose progress file the bar reads. The manager never runs <c>sync.py</c> itself; with no MASTER AGENT to take it, nothing syncs.
 /// </summary>
 public static class SyncHandOff
 {

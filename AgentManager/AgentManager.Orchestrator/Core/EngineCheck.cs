@@ -6,7 +6,7 @@ using AgentManager.Orchestrator.Py;
 namespace AgentManager.Orchestrator.Core;
 
 /// <summary>
-/// The engine the project asks for, with the same rules as .claude/scripts/tools/engine_check.py (which the Python editor tools use):
+/// The engine the project asks for, with the same rules as Tools/Orchestrator/tools/engine_check.py (which the Python editor tools use):
 /// EngineRoot (the engine folder the project asks for) and Check (the ENGINE CHECK line). EngineAssociation resolves the way the engine's Windows desktop platform resolves
 /// it: a version such as "5.6" is the Launcher's UE_5.6 entry in LauncherInstalled.dat, then the old launcher's registry key,
 /// then the Launcher's default folder; any other name is a source build under HKCU\Software\Epic Games\Unreal Engine\Builds.

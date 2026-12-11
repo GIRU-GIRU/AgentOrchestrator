@@ -680,7 +680,7 @@ internal static class PythonGoldens
         ("", "blocked_on_agent=orphaned@11 blocked_on_user=blocked done=done in_progress=orphaned@11 someone_else=in_progress | ended=1 reason=other in_turn=0 stopped=11 state=ended"),
     ];
 
-    public const string SESSION_END_GRANT = "done/reclaimed/owner stopped working (ended) | after SessionStart: working | brief: [orchestrator] The orchestrator reclaimed your PIE grant {id8} because you stopped working (ended). Its PIE is stopped and the test processes it launched are killed before the lane moves on (a PIE stays up only while the user holds the editor), and a ue_python.py call from a background chain of yours is refused until you hold the lane again. Acquire again when ready: .claude/scripts/orch.cmd acquire --kind PIE --purpose \"...\" --wait 540";
+    public const string SESSION_END_GRANT = "done/reclaimed/owner stopped working (ended) | after SessionStart: working | brief: [orchestrator] The orchestrator reclaimed your PIE grant {id8} because you stopped working (ended). Its PIE is stopped and the test processes it launched are killed before the lane moves on (a PIE stays up only while the user holds the editor), and a ue_python.py call from a background chain of yours is refused until you hold the lane again. Acquire again when ready: Tools/Orchestrator/orch.cmd acquire --kind PIE --purpose \"...\" --wait 540";
 
     public static readonly string[] USER_WAIT = ["prompt: wait=-1 state=working", "permission: wait=10 state=working", "at USER_WAIT: wait=10 state=working", "past USER_WAIT: wait=10 state=waiting-user", "second permission: wait=10 state=waiting-user", "post: wait=-1 state=working", "idle notification: wait=-1 state=working", "message only: wait=316 state=working", "prompt clears: wait=-1 state=working", "ask: wait=321 state=busy", "ask past USER_WAIT: wait=321 state=waiting-user", "acquire: wait=321 state=waiting-user", "grant: done/queued owner stopped working (waiting-user)", "feed: waitingOnUser=[True]"];
 
@@ -690,7 +690,7 @@ internal static class PythonGoldens
         (true, "before=busy at=busy grant=active/"),
     ];
 
-    public static readonly string[] RESURRECT_ARGS = ["C:\\fake\\claude.exe", "-p", "--resume", "sess-R", "--permission-mode", "auto", "The orchestrator restarted you: your previous process died in the middle of task {tid} (\"Long job\"). Next step you recorded: rebuild the menu widget. Handoff notes: half done. Files: Source/A.cpp. Check the workspace state first (`.claude/scripts/orch.cmd status`, `.claude/scripts/orch.cmd task list`), then carry the task through to verified completion and close it with `.claude/scripts/orch.cmd task done {tid} --evidence \"...\"`. If it now needs a decision from the user, record `.claude/scripts/orch.cmd task block {tid} --on user --why \"...\"` and stop."];
+    public static readonly string[] RESURRECT_ARGS = ["C:\\fake\\claude.exe", "-p", "--resume", "sess-R", "--permission-mode", "auto", "The orchestrator restarted you: your previous process died in the middle of task {tid} (\"Long job\"). Next step you recorded: rebuild the menu widget. Handoff notes: half done. Files: Source/A.cpp. Check the workspace state first (`Tools/Orchestrator/orch.cmd status`, `Tools/Orchestrator/orch.cmd task list`), then carry the task through to verified completion and close it with `Tools/Orchestrator/orch.cmd task done {tid} --evidence \"...\"`. If it now needs a decision from the user, record `Tools/Orchestrator/orch.cmd task block {tid} --on user --why \"...\"` and stop."];
 
     public const long RESURRECT_FLAGS = 134218248;
 
@@ -708,7 +708,7 @@ internal static class PythonGoldens
 
     public static readonly (string Event, string Command, int Code, string Output)[] HOOK_ERROR =
     [
-        ("PreToolUse", "\"C:/UE/Engine/Build/BatchFiles/Build.bat\" MyGameEditor Win64 Development -Project=\"C:/x/MyGame.uproject\" -waitmutex", 0, "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"ORCHESTRATOR internal error (OperationalError('unable to open database file')). The command touches shared editor/build state, so it was not run. Retry once; if it repeats, run `.claude/scripts/orch.cmd status` and report the error.\"}}"),
+        ("PreToolUse", "\"C:/UE/Engine/Build/BatchFiles/Build.bat\" MyGameEditor Win64 Development -Project=\"C:/x/MyGame.uproject\" -waitmutex", 0, "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"ORCHESTRATOR internal error (OperationalError('unable to open database file')). The command touches shared editor/build state, so it was not run. Retry once; if it repeats, run `Tools/Orchestrator/orch.cmd status` and report the error.\"}}"),
         ("PreToolUse", "grep -rn foo Source", 0, ""),
         ("PreToolUse", "\"C:/UE/Engine/Build/BatchFiles/Build.bat\" MyGameEditor Win64 Development -Project=\"C:/x/MyGame.uproject\" -waitmutex -singlefile=\"C:/x/A.cpp\"", 0, ""),
         ("PostToolUse", "\"C:/UE/Engine/Build/BatchFiles/Build.bat\" MyGameEditor Win64 Development -Project=\"C:/x/MyGame.uproject\" -waitmutex", 0, ""),

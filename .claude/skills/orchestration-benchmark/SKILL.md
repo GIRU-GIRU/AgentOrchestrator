@@ -17,10 +17,10 @@ description: Measuring where the shared editor lane's time goes with bench.py, f
 ## Running it
 
 ```
-python .claude/skills/orchestration-benchmark/bench.py --days 7
-python .claude/skills/orchestration-benchmark/bench.py --since YYYY-MM-DD --until YYYY-MM-DD --owner <owner id prefix>
-python .claude/skills/orchestration-benchmark/bench.py --days 3 --detail <grant id prefix>
-python .claude/skills/orchestration-benchmark/bench.py --days 7 --json <scratchpad>/bench.json
+python Tools/Orchestrator/orchestration-benchmark/bench.py --days 7
+python Tools/Orchestrator/orchestration-benchmark/bench.py --since YYYY-MM-DD --until YYYY-MM-DD --owner <owner id prefix>
+python Tools/Orchestrator/orchestration-benchmark/bench.py --days 3 --detail <grant id prefix>
+python Tools/Orchestrator/orchestration-benchmark/bench.py --days 7 --json <scratchpad>/bench.json
 ```
 
 `--since` and `--until` also take `YYYY-MM-DDTHH:MM:SSZ`; nothing journalled after `--until` counts, so a past window gives the same answer later. Times are UTC. `--top N` sets the table rows; `--json` writes the analysis without each hold's call list. A week can take a minute: it reads every transcript modified in the window, in every folder under `~/.claude/projects`, because sessions started outside the project carry much of the waiting.

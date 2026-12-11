@@ -46,7 +46,7 @@ from ctypes import wintypes
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..', '..'))
-sys.path.insert(0, os.path.join(ROOT, '.claude', 'scripts', 'tools'))
+sys.path.insert(0, os.path.join(ROOT, 'Tools', 'Orchestrator', 'tools'))
 from ue_python import lane_refusal, rex  # noqa: E402
 import engine_check  # noqa: E402
 

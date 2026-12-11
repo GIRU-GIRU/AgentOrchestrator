@@ -41,7 +41,7 @@ public sealed class OrchProject
         RxDeploy = DeployPattern(deployPattern);
     }
 
-    /// <summary>PROJECT: the folder that holds .claude/scripts/orch.cmd.</summary>
+    /// <summary>PROJECT: the folder that holds Tools/Orchestrator/orch.cmd.</summary>
     public string Root { get; }
 
     /// <summary>UPROJECT: the project file's absolute path, or "" when there is none.</summary>

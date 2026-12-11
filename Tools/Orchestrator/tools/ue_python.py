@@ -1,6 +1,6 @@
 """Run a Python file inside the already-running editor of this project.
 
-    python .claude/scripts/tools/ue_python.py <script.py> [--set key=value ...] [--timeout 900]
+    python Tools/Orchestrator/tools/ue_python.py <script.py> [--set key=value ...] [--timeout 900]
 
 Uses Unreal's own remote-execution channel (UDP discovery on 127.0.0.1, then a TCP
 command connection), so the script gets the full `unreal` module. The in-editor MCP
@@ -12,7 +12,7 @@ Needs `bRemoteExecution=True` under
 The plugin reads that key at startup, so if the editor was launched before the key
 existed, it costs one editor restart.
 
-The project is the single *.uproject in the project root (the folder that holds .claude/),
+The project is the single *.uproject in the project root (the folder that contains Tools/Orchestrator/),
 or the file ORCH_UPROJECT names. Unreal's remote_execution.py is found through
 UE_PYTHON_PLUGIN_DIR, then engine_check.py (UE_ROOT, or the engine the project's
 EngineAssociation names), then any engine the Launcher lists as installed.
@@ -22,7 +22,7 @@ with `ARGS = globals().get("ARGS", {})` so the script still runs when pasted int
 editor's own Python console.
 
 Under an agent, a script without `ORCH: read-only` in its first 2000 bytes runs only while
-that agent holds the editor lane (`.claude/scripts/orch.cmd guard`), so a background test
+that agent holds the editor lane (`Tools/Orchestrator/orch.cmd guard`), so a background test
 chain cannot outlive its grant. A human in a plain terminal has no agent to ask about.
 
 A script's output ends with LEFT UNSAVED when it left packages dirty, and they are recorded with its grant, a read-only
@@ -185,7 +185,7 @@ def map_load_refusal(body, conn):
                     return ("REFUSED: this script opens a map, and %s is unsaved in the editor, left by agent scripts: opening a map "
                             "then crashes the editor (World Memory Leaks). If it is your own work you mean to keep, save it "
                             "(unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)). Otherwise run "
-                            "`python .claude/scripts/tools/editor_rebuild.py --restart-only` (about a minute, no compile: the editor "
+                            "`python Tools/Orchestrator/tools/editor_rebuild.py --restart-only` (about a minute, no compile: the editor "
                             "is stopped without saving it and reopened), then run this again." % maps)
                 if dirty_packages:
                     dirty_packages.note_refusal("map load", [(name, "no agent script recorded leaving it unsaved") for name in maps], None)
@@ -193,7 +193,7 @@ def map_load_refusal(body, conn):
                         "editor (World Memory Leaks). No agent script recorded leaving it, so it may be the user's own work. If "
                         "it is yours (a bake or compile that ran on after your script returned, an editor MCP call), save it and "
                         "run this again; otherwise do not save or discard it: message the Master Agent with this line "
-                        "(.claude/scripts/orch.cmd msg --to master-agent \"...\") and finish your grant." % maps)
+                        "(Tools/Orchestrator/orch.cmd msg --to master-agent \"...\") and finish your grant." % maps)
     except Exception:
         return None
     return None

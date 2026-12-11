@@ -73,7 +73,7 @@ public sealed class CanvasLayoutTests
         Assert.False(CanvasLayout.IsInside(box, At(render.X, render.Y)));
     }
 
-    private const string ASTRA_JOIN = "Run .claude/scripts/orch.cmd --as astra-cache-layer inbox cache-layer and do what it says. Put --as astra-cache-layer before the command word on every orch.cmd call in this job.";
+    private const string ASTRA_JOIN = "Run Tools/Orchestrator/orch.cmd --as astra-cache-layer inbox cache-layer and do what it says. Put --as astra-cache-layer before the command word on every orch.cmd call in this job.";
 
     private static CanvasState WithBox(string name, double x, double y, double width, double height)
     {

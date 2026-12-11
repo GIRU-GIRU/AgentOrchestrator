@@ -8,7 +8,7 @@ public sealed class ReclaimAndWaitTests : IDisposable
 {
     private const string STOPPED = "ORCH_STOPPED";
 
-    private const string EDITOR_CALL = "python .claude/scripts/tools/ue_python.py probe.py";
+    private const string EDITOR_CALL = "python Tools/Orchestrator/tools/ue_python.py probe.py";
 
     private readonly OrchHarness h = new();
 
@@ -30,7 +30,7 @@ public sealed class ReclaimAndWaitTests : IDisposable
 
     private void RemotePythonRunning()
     {
-        h.Env.Proc(60, 1, "python.exe", cmd: "python .claude/scripts/tools/ue_python.py step.py");
+        h.Env.Proc(60, 1, "python.exe", cmd: "python Tools/Orchestrator/tools/ue_python.py step.py");
     }
 
     /// <summary>A reclaim stops only a PIE its grant started, and these tests are about how that stop is timed, so the holder started one.</summary>

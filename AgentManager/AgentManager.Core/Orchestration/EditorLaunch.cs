@@ -77,8 +77,8 @@ public static class EditorLaunch
     public static EditorLaunchResult Run(string stateDir, int managerPid, long managerStartTicks, Runner run)
     {
         var root = Path.GetFullPath(Path.Combine(stateDir, "..", ".."));
-        var orchCmd = Path.Combine(root, ".claude", "scripts", "orch.cmd");
-        var rebuild = Path.Combine(root, ".claude", "scripts", "tools", "editor_rebuild.py");
+        var orchCmd = Path.Combine(root, "Tools", "Orchestrator", "orch.cmd");
+        var rebuild = Path.Combine(root, "Tools", "Orchestrator", "tools", "editor_rebuild.py");
         // The orchestrator keeps the original PID and creation time for a named owner, even after it exits.
         string[] owner = ["--as", $"user-editor-{managerPid}-{managerStartTicks}", "--owner-pid", managerPid.ToString()];
         string[] grant = ["--kind", "Editor", "--purpose", PURPOSE, "--minutes", GRANT_MINUTES.ToString()];

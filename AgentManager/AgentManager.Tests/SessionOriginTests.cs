@@ -160,7 +160,7 @@ public sealed class CodexOriginReaderTests
 
     private const string PARENT_META = """{"timestamp":"2030-01-04T09:00:11.970Z","type":"session_meta","payload":{"id":"root","session_id":"root","thread_source":"user"}}""";
 
-    private const string INHERITED_USER = """{"timestamp":"2030-01-04T09:00:11.990Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Run .claude/scripts/orch.cmd inbox x"}]}}""";
+    private const string INHERITED_USER = """{"timestamp":"2030-01-04T09:00:11.990Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Run Tools/Orchestrator/orch.cmd inbox x"}]}}""";
 
     [Fact]
     public void AUserMessageItemIsAPromptAndTheHarnesssAreNot()
@@ -248,7 +248,7 @@ public sealed class CodexOriginReaderTests
 
 public sealed class OrchestratorBriefTests
 {
-    private const string POINTER = "Run .claude/scripts/orch.cmd --as astra-parser-rewrite inbox parser-rewrite and do what it says. Put --as astra-parser-rewrite before the command word on every orch.cmd call in this job.";
+    private const string POINTER = "Run Tools/Orchestrator/orch.cmd --as astra-parser-rewrite inbox parser-rewrite and do what it says. Put --as astra-parser-rewrite before the command word on every orch.cmd call in this job.";
 
     [Fact]
     public void APointerNamesTheChannelAndWhoReadsIt()
@@ -257,8 +257,8 @@ public sealed class OrchestratorBriefTests
 
         Assert.Equal("parser-rewrite", pointer?.Work);
         Assert.Equal("agent:astra-parser-rewrite", pointer?.Reader);
-        Assert.Equal("login-flow", OrchestratorBriefs.PointerIn("Run `.claude/scripts/orch.cmd inbox login-flow` and do what it says")?.Work);
-        Assert.Null(OrchestratorBriefs.PointerIn("Run `.claude/scripts/orch.cmd inbox login-flow` and do what it says")?.Reader);
+        Assert.Equal("login-flow", OrchestratorBriefs.PointerIn("Run `Tools/Orchestrator/orch.cmd inbox login-flow` and do what it says")?.Work);
+        Assert.Null(OrchestratorBriefs.PointerIn("Run `Tools/Orchestrator/orch.cmd inbox login-flow` and do what it says")?.Reader);
     }
 
     [Fact]
@@ -323,7 +323,7 @@ public sealed class SessionOriginsTests : IDisposable
 
     private const string CHILD = "00000000-0000-7000-8000-000000000004";
 
-    private const string POINTER = "Run .claude/scripts/orch.cmd --as astra-indexer inbox indexer and do what it says.";
+    private const string POINTER = "Run Tools/Orchestrator/orch.cmd --as astra-indexer inbox indexer and do what it says.";
 
     private readonly string dir = Path.Combine(Path.GetTempPath(), "am-origins-" + Guid.NewGuid().ToString("N"));
 

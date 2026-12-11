@@ -1,10 +1,10 @@
-"""End-to-end tests of what the C# unit tests (AgentManager.Orchestrator.Tests) cannot reach: .claude/scripts/tools/ue_python.py's
+"""End-to-end tests of what the C# unit tests (AgentManager.Orchestrator.Tests) cannot reach: Tools/Orchestrator/tools/ue_python.py's
 guard client against stub orch.cmd files, the installed orch.cmd + orch/bin/orch.exe as real processes (the real guard, the run
 copy, a cp1252 console), and sync.py against a fake p4. It is the one automated test of the AOT binary itself; the unit tests run
 the JIT build.
 
-    python .claude/scripts/tests/orch_exe_test.py                                  after AgentManager/publish-orch.cmd --install
-    python .claude/scripts/tests/orch_exe_test.py --bin AgentManager/Orch/publish  a new build, before --install
+    python Tools/Orchestrator/tests/orch_exe_test.py                                  after AgentManager/publish-orch.cmd --install
+    python Tools/Orchestrator/tests/orch_exe_test.py --bin AgentManager/Orch/publish  a new build, before --install
 
 Every run is a sandbox project in a temporary folder with its own state (ORCH_STATE), no daemon and no editor.
 """
@@ -24,7 +24,7 @@ import time
 import uuid
 
 PROJECT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
-SCRIPTS = os.path.join(PROJECT, '.claude', 'scripts')
+SCRIPTS = os.path.join(PROJECT, 'Tools', 'Orchestrator')
 BIN = os.path.abspath(sys.argv[sys.argv.index('--bin') + 1]) if '--bin' in sys.argv else os.path.join(SCRIPTS, 'orch', 'bin')
 TEMP = tempfile.mkdtemp(prefix='orch_exe_test_')
 FAILURES = []
@@ -68,7 +68,7 @@ def sandbox(orch_cmd=None, real_orch=False, guard_timeout=None):
 	"""A project tree holding a copy of ue_python.py, a remote_execution stub that records a connection, and the given orch.cmd
 	(a stub that first records it was called), or with real_orch the shipped orch.cmd and orch/bin."""
 	root = tempfile.mkdtemp(dir=TEMP)
-	tools = os.path.join(root, '.claude', 'scripts', 'tools')
+	tools = os.path.join(root, 'Tools', 'Orchestrator', 'tools')
 	os.makedirs(tools)
 	with open(os.path.join(SCRIPTS, 'tools', UE_PYTHON_FILE), encoding='utf-8') as f:
 		body = f.read()
@@ -82,7 +82,7 @@ def sandbox(orch_cmd=None, real_orch=False, guard_timeout=None):
 	os.makedirs(plugin)
 	with open(os.path.join(plugin, 'remote_execution.py'), 'w') as f:
 		f.write(FAKE_REMOTE_EXECUTION)
-	scripts = os.path.join(root, '.claude', 'scripts')
+	scripts = os.path.join(root, 'Tools', 'Orchestrator')
 	os.makedirs(scripts, exist_ok=True)
 	if orch_cmd is not None:
 		with open(os.path.join(scripts, 'orch.cmd'), 'w', newline='') as f:
@@ -118,7 +118,7 @@ def write_script(root, text='import unreal\n', name='step.py'):
 
 
 def ue_python_command(root, script):
-	return [sys.executable, '-B', os.path.join(root, '.claude', 'scripts', 'tools', UE_PYTHON_FILE), script]
+	return [sys.executable, '-B', os.path.join(root, 'Tools', 'Orchestrator', 'tools', UE_PYTHON_FILE), script]
 
 
 def run_ue_python(root, script, **extra):
@@ -141,7 +141,7 @@ def test_ue_python_asks_before_it_connects():
 	root = sandbox(GUARD_DENIED)
 	code, out, connected = run_ue_python(root, write_script(root, '"""ORCH: read-only"""\nimport unreal\n'))
 	check('a read-only script runs under a refusal', code == 0 and connected, out)
-	check('a read-only script does not even ask', not os.path.exists(os.path.join(root, '.claude', 'scripts', 'called.txt')))
+	check('a read-only script does not even ask', not os.path.exists(os.path.join(root, 'Tools', 'Orchestrator', 'called.txt')))
 
 	root = sandbox(GUARD_DENIED)
 	code, out, connected = run_ue_python(root, write_script(root, '#' * 2100 + '\n"""ORCH: read-only"""\n'))
@@ -227,7 +227,7 @@ def test_ue_python_against_the_real_guard():
 	script = write_script(root)
 	code, out, connected = run_ue_python_detached(root, script)
 	check('real guard: a human in a plain terminal runs', code == 0 and connected, out)
-	with open(os.path.join(root, '.claude', 'scripts', 'orch', 'bin', 'orch.version')) as f:
+	with open(os.path.join(root, 'Tools', 'Orchestrator', 'orch', 'bin', 'orch.version')) as f:
 		version = f.read().strip()
 	check('orch.cmd runs the shipped version from its own copy', os.path.isfile(os.path.join(root, 'Saved', 'Orchestration', 'run', version, 'orch.exe')))
 
@@ -253,12 +253,43 @@ def test_ue_python_against_the_real_guard():
 	check('real guard: a chain whose agent is gone fails open (known limit)', code == 0 and connected, out)
 
 
+def test_project_without_claude_and_legacy_launcher():
+	root = sandbox(real_orch=True)
+	launcher = os.path.join(root, 'Tools', 'Orchestrator', 'orch.cmd')
+	env = sandbox_env(root)
+	env.pop('ORCH_STATE')
+	work = os.path.join(root, 'Content')
+	os.makedirs(work)
+
+	def run(cmd, *args):
+		return subprocess.run([cmd, '--as', 'lighting', *args], cwd=work, env=env, capture_output=True, text=True, timeout=60)
+
+	acquired = run(launcher, 'acquire', '--kind', 'PIE', '--purpose', 'Check lighting', '--minutes', '15', '--wait', '0')
+	check('a named client acquires without a project .claude directory', acquired.returncode == 0 and 'GRANTED' in acquired.stdout and not os.path.exists(os.path.join(root, '.claude')), acquired.stdout + acquired.stderr)
+	state = os.path.join(root, 'Saved', 'Orchestration', 'orch.db')
+	check('the CLI discovers the project from a subdirectory', os.path.isfile(state))
+	if acquired.returncode != 0 or not os.path.isfile(state):
+		return
+	with contextlib.closing(sqlite3.connect(state)) as db:
+		grant = db.execute("SELECT id FROM grants WHERE owner=? AND state='active'", ('agent:lighting',)).fetchone()
+	check('the neutral launcher records the named owner', grant is not None)
+	if grant is None:
+		return
+	legacy = os.path.join(root, '.claude', 'scripts', 'orch.cmd')
+	os.makedirs(os.path.dirname(legacy))
+	shutil.copyfile(os.path.join(PROJECT, '.claude', 'scripts', 'orch.cmd'), legacy)
+	ended = run(legacy, 'finish', '--id', grant[0], '--evidence', 'PIE stopped')
+	check('an older caller can finish the same grant', ended.returncode == 0 and 'FINISHED' in ended.stdout, ended.stdout + ended.stderr)
+	bad = run(launcher, 'invalid-command')
+	check('the compatibility launcher preserves failure exit codes', bad.returncode != 0 and run(legacy, 'invalid-command').returncode == bad.returncode)
+
+
 def test_inbox_survives_what_the_code_page_lacks():
 	root = sandbox(real_orch=True)
 	brief = os.path.join(root, 'bom_brief.txt')
 	with open(brief, 'wb') as f:
 		f.write('﻿Round 5 → passes'.encode('utf-8'))
-	orch_cmd = os.path.join(root, '.claude', 'scripts', 'orch.cmd')
+	orch_cmd = os.path.join(root, 'Tools', 'Orchestrator', 'orch.cmd')
 	env = sandbox_env(root, PYTHONIOENCODING='cp1252')
 	subprocess.run([orch_cmd, '--as', 'bom-writer', 'msg', '--to', 'bom-work', '--file', brief], env=env, capture_output=True, timeout=60)
 	done = subprocess.run([orch_cmd, '--as', 'bom-reader', 'inbox', 'bom-work'], env=env, capture_output=True, timeout=60)
@@ -363,6 +394,7 @@ def main():
 		test_ue_python_fails_open_on_everything_but_denied()
 		test_ue_python_timeout_is_short_even_when_the_orchestrator_hangs()
 		test_ue_python_against_the_real_guard()
+		test_project_without_claude_and_legacy_launcher()
 		test_inbox_survives_what_the_code_page_lacks()
 		test_the_sync_check_reports_what_is_behind()
 		test_a_sync_writes_its_progress()

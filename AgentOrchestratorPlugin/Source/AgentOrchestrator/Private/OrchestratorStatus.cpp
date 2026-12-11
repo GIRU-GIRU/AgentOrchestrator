@@ -249,7 +249,7 @@ const TCHAR* FOrchestratorStatus::GetOrchShell()
 
 FString FOrchestratorStatus::GetOrchScriptPath() const
 {
-	FString Script = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT(".claude/scripts/orch.cmd"));
+	FString Script = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / TEXT("Tools/Orchestrator/orch.cmd"));
 	FPaths::MakePlatformFilename(Script);
 	return Script;
 }

@@ -1092,7 +1092,7 @@ public sealed class AgentHub : IDisposable
             return (false, "no orchestrator owner");
         }
 
-        var orchCmd = Path.GetFullPath(Path.Combine(link.Reader.StateDir, "..", "..", ".claude", "scripts", "orch.cmd"));
+        var orchCmd = Path.GetFullPath(Path.Combine(link.Reader.StateDir, "..", "..", "Tools", "Orchestrator", "orch.cmd"));
         var file = Path.Combine(Path.GetTempPath(), $"agentmanager-msg-{Guid.NewGuid():N}.txt");
         try
         {

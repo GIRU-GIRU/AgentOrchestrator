@@ -542,7 +542,7 @@ public sealed class AccountGuardTests : IDisposable
     {
         StartFakeDaemon();
         AddCodexAccount("b");
-        system.Processes.Add((501, "codex.exe \"Run .claude/scripts/orch.cmd --as astra-parser inbox parser and do what it says.\""));
+        system.Processes.Add((501, "codex.exe \"Run Tools/Orchestrator/orch.cmd --as astra-parser inbox parser and do what it says.\""));
         var astra = Agent("codex:" + THREAD, AgentKind.Codex, "Astra: parser", working: true, thread: THREAD);
         guard.Tick([astra], default, default, root);
 
@@ -561,8 +561,8 @@ public sealed class AccountGuardTests : IDisposable
     {
         StartFakeDaemon();
         AddCodexAccount("b");
-        system.Processes.Add((500, "codex.exe \"Run .claude/scripts/orch.cmd --as astra-other inbox other and do what it says.\""));
-        system.Processes.Add((501, $"codex.exe resume {THREAD} \"Run .claude/scripts/orch.cmd --as astra-parser inbox parser\""));
+        system.Processes.Add((500, "codex.exe \"Run Tools/Orchestrator/orch.cmd --as astra-other inbox other and do what it says.\""));
+        system.Processes.Add((501, $"codex.exe resume {THREAD} \"Run Tools/Orchestrator/orch.cmd --as astra-parser inbox parser\""));
         system.Screens[501] = FakeSystem.EmptyCodexBox();
         var stopped = Agent("codex:" + THREAD, AgentKind.Codex, "Astra: parser", pid: 500, stoppedAt: now, thread: THREAD);
         guard.Tick([], default, default, root);
@@ -586,7 +586,7 @@ public sealed class AccountGuardTests : IDisposable
     {
         StartFakeDaemon();
         AddCodexAccount("b");
-        system.Processes.Add((501, "codex.exe \"Run .claude/scripts/orch.cmd --as astra-parser inbox parser and do what it says.\""));
+        system.Processes.Add((501, "codex.exe \"Run Tools/Orchestrator/orch.cmd --as astra-parser inbox parser and do what it says.\""));
         system.Screens[501] = FakeSystem.EmptyCodexBox();
         var astra = Agent("codex:" + THREAD, AgentKind.Codex, "Astra: parser", working: true, thread: THREAD) with { LastTextAt = now.AddMinutes(-2) };
         guard.Tick([astra], default, default, root);

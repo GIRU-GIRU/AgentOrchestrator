@@ -1,4 +1,4 @@
-The orchestrator is C#, and every agent in a host project runs it on every tool call: its shape, the contracts it keeps, how it is built, installed, tested and changed, and what is not faithful to the Python original it replaced. The lane rules it enforces are in `.claude/scripts/orchestration.md` (its *The orchestrator's code* is the short version of this file).
+The orchestrator is C#, and every agent in a host project runs it on every tool call: its shape, the contracts it keeps, how it is built, installed, tested and changed, and what is not faithful to the Python original it replaced. The lane rules it enforces are in `Tools/Orchestrator/orchestration.md` (its *The orchestrator's code* is the short version of this file).
 
 ## Shape
 
@@ -20,7 +20,7 @@ Library `AgentManager.Orchestrator` (rules, state, classification, Win32, the ed
 | the Python semantics the contracts depend on | `Py/` (json byte for byte, float repr, code-point slicing, ntpath, `int()`, %-format), `Native/PyStdio.cs` (stdout and stderr bytes as Python writes them) |
 | entry points | `OrchMain.cs`, `Orch/Program.cs`; `OrchEnvironment.cs` is the one injectable environment (clock, sleep, snapshot, kill, launch, mutex, editor exec, env, stdio) |
 
-The exe finds its project as the nearest folder above the exe, then above the working directory, that holds `.claude/scripts/orch.cmd`, else the working directory (`OrchPaths.Resolve`): the installed exe, its run copy under `Saved/Orchestration/run` and a dev build all find the same root. The `.uproject` and everything named from it come from that root (`ORCH_UPROJECT`, else the single `*.uproject`).
+The exe finds its project as the nearest folder above the exe, then above the working directory, that holds `Tools/Orchestrator/orch.cmd`, else the working directory (`OrchPaths.Resolve`): the installed exe, its run copy under `Saved/Orchestration/run` and a dev build all find the same root. The `.uproject` and everything named from it come from that root (`ORCH_UPROJECT`, else the single `*.uproject`).
 
 ## Contracts kept exactly
 
@@ -30,17 +30,17 @@ Test switches: `ORCH_NO_EDITOR=1` (no remote execution: every editor call reads 
 
 ## How it is installed
 
-- **Built on each machine, never committed.** `AgentManager/publish-orch.cmd --install [<project root>]` publishes the AOT exe to `Orch/publish/` and copies `orch.exe` and `e_sqlite3.dll` into `<root>/.claude/scripts/orch/bin` (this repository's root by default) with `orch.version`, the first 16 hex digits of the exe's SHA-256. `.gitignore` keeps `orch/bin/`, `*.exe` and `Saved/` out of git.
+- **Built on each machine, never committed.** `AgentManager/publish-orch.cmd --install [<project root>]` publishes the AOT exe to `Orch/publish/` and copies `orch.exe` and `e_sqlite3.dll` into `<root>/Tools/Orchestrator/orch/bin` (this repository's root by default) with `orch.version`, the first 16 hex digits of the exe's SHA-256. `.gitignore` keeps `orch/bin/`, `*.exe` and `Saved/` out of git.
 - **`orch.cmd` never runs `bin/orch.exe` in place**: a running exe cannot be replaced, so a reinstall would fail on it. It copies each version once to `Saved/Orchestration/run/<version>` (a staging folder renamed into place, so two first calls cannot collide) and runs that; with no `orch.version` it runs the installed exe, and with no exe it says how to install one and exits 1.
 - **The daemon hands over by itself**: it exits when its own exe or the installed exe (`OrchPaths.ShippedExe`) changes, so after an install the next call starts the new version (`code changed; exiting...` then `started pid` in the journal). A daemon running from a run copy deletes the other run copies once they are `RUN_COPY_KEEP_SECONDS` old; a copy still running cannot be deleted and is skipped. Neither happens under `ORCH_SANDBOX` or `ORCH_SHADOW`.
-- **Hooks** live in each machine's `.claude/settings.local.json` and call `.claude/scripts/orch.cmd hook <Event>` (`orchestration.md`, *Installation and configuration*). The editor plugin runs `orch.cmd` through `cmd.exe` (`FOrchestratorStatus::RunOrch`); `ue_python.py`, `sync.py` and the skill scripts call `orch.cmd` too.
+- **Hooks** live in each machine's `.claude/settings.local.json` and call `Tools/Orchestrator/orch.cmd hook <Event>` (`orchestration.md`, *Installation and configuration*). The editor plugin runs `orch.cmd` through `cmd.exe` (`FOrchestratorStatus::RunOrch`); `ue_python.py`, `sync.py` and the skill scripts call `orch.cmd` too.
 
 ## Changing it
 
 A broken orchestrator stops every agent in the project, so:
 
-1. Change the code; `dotnet test AgentManager/AgentManager.Orchestrator.Tests` (build with `-warnaserror`). A new behaviour gets a test there; a scenario across real processes gets one in `.claude/scripts/tests/orch_exe_test.py`.
-2. `publish-orch.cmd` (no argument) builds the AOT exe to `Orch/publish/`; `python .claude/scripts/tests/orch_exe_test.py --bin AgentManager/Orch/publish` runs it as real processes in a sandbox (the run copy, `ue_python.py`'s guard, a cp1252 console, `sync.py`). AOT has failures the JIT tests cannot see: the library is `IsAotCompatible`, with no reflection-based serialization.
+1. Change the code; `dotnet test AgentManager/AgentManager.Orchestrator.Tests` (build with `-warnaserror`). A new behaviour gets a test there; a scenario across real processes gets one in `Tools/Orchestrator/tests/orch_exe_test.py`.
+2. `publish-orch.cmd` (no argument) builds the AOT exe to `Orch/publish/`; `python Tools/Orchestrator/tests/orch_exe_test.py --bin AgentManager/Orch/publish` runs it as real processes in a sandbox (the run copy, `ue_python.py`'s guard, a cp1252 console, `sync.py`). AOT has failures the JIT tests cannot see: the library is `IsAotCompatible`, with no reflection-based serialization.
 3. For anything touching hooks, the daemon or the lane, try the published exe in a sandbox project first (`ORCH_STATE`, `ORCH_NO_DAEMON=1`, `ORCH_NO_EDITOR=1`), never on a `Saved/Orchestration` that agents are using.
 4. `publish-orch.cmd --install <project root>`, then check the journal shows the daemon handing over and no `error` lines.
 
@@ -52,7 +52,7 @@ A broken orchestrator stops every agent in the project, so:
 
 - `ScenarioTests`, `ClassificationTests` and the area files (`GrantLifecycleTests`, `MessagingTests`, `LaunchTests`, `ProjectTests`, `EngineCheckTests`, ...) carry `orch_test.py`'s checks and the ones added since, with fake processes (`OrchHarness`, `FakeEnvironment`: project `MyGame`, `ORCH_UPROJECT=MyGame.uproject`, `ORCH_NO_DAEMON=1`; `FakeEnvironment.FileTimes` fakes the exe times the daemon watches, and `EngineCheck`'s registry reader is passed in, so nothing reads this machine's engines).
 - `PyGoldenTests`, `StatusFeedTests` and `SessionLifecycleTests` compare with the frozen goldens.
-- `.claude/scripts/tests/orch_exe_test.py`: the installed (or `--bin`) exe as real processes, each run in a temporary project with its own state, no daemon and no editor.
+- `Tools/Orchestrator/tests/orch_exe_test.py`: the installed (or `--bin`) exe as real processes, each run in a temporary project with its own state, no daemon and no editor.
 
 ## Not faithful to the Python original
 

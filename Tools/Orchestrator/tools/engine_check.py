@@ -1,13 +1,13 @@
 """Says whether this machine has the engine the project asks for, so an engine upgrade synced from source control is caught
 before a build or an editor launch fails on it.
 
-    python .claude/scripts/tools/engine_check.py [path/to/Project.uproject]
+    python Tools/Orchestrator/tools/engine_check.py [path/to/Project.uproject]
 
 Prints one line. Exit 0: the engine is here. Exit 1: it is not, and the line says what to tell the user. Exit 2: it cannot
 tell (no project file, no EngineAssociation, not Windows), which is never a warning.
 
 The project is the file given, else ORCH_UPROJECT (absolute, or relative to the project root), else the single *.uproject in
-the project root (the folder that holds .claude/). UE_ROOT, when it holds an engine, wins over everything below, whatever
+the project root (the folder that contains Tools/Orchestrator/). UE_ROOT, when it holds an engine, wins over everything below, whatever
 its version: it is the user's explicit override.
 
 EngineAssociation resolves the way the engine's Windows desktop platform resolves it: a version such as "5.6" is the Epic

@@ -94,7 +94,7 @@ def launch(kind, work, inside=False, category=None, effort=None, title=None, ove
         assignment = json.loads(receipt.read_text(encoding='utf8'))
         # Windows Terminal can inherit its host's environment. Clean it at the actual CLI boundary too.
         prompt = (f'Assignment {work}. Read {relative.as_posix()} and carry it out in this project. '
-                  f'After reading the brief, register with .claude/scripts/orch.cmd --as work-{work} inbox work-{work}. '
+                  f'After reading the brief, register with Tools/Orchestrator/orch.cmd --as work-{work} inbox work-{work}. '
                   'Check that inbox at handoffs for corrections. Use the normal project workflow for tasks and lane grants. '
                   f'Report your result or blocker to agent:master-agent using orch.cmd --as work-{work} msg '
                   f'--to agent:master-agent --file <report-path>. Include assignment {work} in the report.')

@@ -1,6 +1,6 @@
 """Close the shared editor, run the full build and bring the editor back, under the agent's lane grant.
 
-    python .claude/scripts/tools/editor_rebuild.py [--discard /Game/Path/Asset ...] [--check] [--no-relaunch]
+    python Tools/Orchestrator/tools/editor_rebuild.py [--discard /Game/Path/Asset ...] [--check] [--no-relaunch]
 
 --check     says what a close would do and changes nothing; needs no grant.
 A close throws away by itself whatever an agent's script left unsaved (dirty_packages.py), your own scripts' included, and
@@ -27,7 +27,7 @@ missing or built with a different engine version, rebuild them?", a dialog that 
 build the editor comes back only when every module manifest that loaded before the build still matches the engine and
 still has its files.
 
-The project is the single *.uproject in the project root (the folder that holds .claude/), or the file
+The project is the single *.uproject in the project root (the folder that contains Tools/Orchestrator/), or the file
 ORCH_UPROJECT names; the editor target is <Name>Editor. The engine comes from engine_check.py: UE_ROOT, else the one the
 project's EngineAssociation names (the Launcher's list, the registry, the Launcher's default folder).
 """
@@ -243,7 +243,7 @@ def close_editor(discard, check, current_grant=None):
 		say('No agent script recorded leaving these unsaved. If one is yours (an editor MCP call or anything done outside '
 			'ue_python.py, which nothing records), save it or pass --discard. If that is refused, or it is not yours: do NOT '
 			'ask the user. Finish your grant now and message the Master Agent with these lines and what you ran in the editor '
-			'(.claude/scripts/orch.cmd msg --to master-agent "..."); it clears agent dirt itself and puts the rest to the user.')
+			'(Tools/Orchestrator/orch.cmd msg --to master-agent "..."); it clears agent dirt itself and puts the rest to the user.')
 		return EXIT_REFUSED
 
 	before = newest_crash()

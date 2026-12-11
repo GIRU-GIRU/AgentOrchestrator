@@ -101,7 +101,7 @@ public sealed class GrantLifecycleTests : IDisposable
         Assert.Contains(" | running | ", h.Cli(100, "begin").Out);
         (code, text) = h.Cli(100, "guard", "--operation", "Compile");
         Assert.Equal(2, code);
-        Assert.StartsWith("DENIED: your PIE is running. Stop it, then `.claude/scripts/orch.cmd prepare --id ", text);
+        Assert.StartsWith("DENIED: your PIE is running. Stop it, then `Tools/Orchestrator/orch.cmd prepare --id ", text);
         Assert.Contains(" | preparing | ", h.Cli(100, "prepare", "--evidence", "PIE stopped").Out);
         Assert.Equal((0, "ALLOWED: read-only inspection.\n"), h.Cli(200, "guard", "--operation", "Inspect"));
         (code, text) = h.Cli(200, "guard");

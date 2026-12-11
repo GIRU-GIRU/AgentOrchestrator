@@ -19,7 +19,7 @@ public sealed class ClassificationTests
         { "Start-Process \"C:\\UE\\UnrealEditor.exe\" -ArgumentList '\"C:\\x\\MyGame.uproject\"'", "editor" },
         { "& \"C:\\UE\\UnrealEditor.exe\" \"C:\\x\\MyGame.uproject\" -server -game -log -nosteam -NoLiveCoding", "test" },
         { "Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'Unreal|Coding' }", null },
-        { "python .claude/scripts/tools/ue_python.py probe.py", "editor" },
+        { "python Tools/Orchestrator/tools/ue_python.py probe.py", "editor" },
         { "p4 edit Source/MyGame/A.cpp", "p4" },
         { "p4 -c ws sync //stream/...", "sync" },
         { "p4 revert -k Source/A.cpp", "p4" },
@@ -65,12 +65,12 @@ public sealed class ClassificationTests
         var (reader, writer) = SCRIPTS.Value;
         var commands = new[]
         {
-            "python .claude/scripts/tools/ue_python.py " + reader,
-            "timeout 30 python .claude/scripts/tools/ue_python.py \"" + reader + "\" --set mode=read 2>&1 | tail -3",
-            "python .claude/scripts/tools/ue_python.py " + writer,
-            "python .claude/scripts/tools/ue_python.py $SP/peek.py",
-            "python .claude/scripts/tools/ue_python.py " + reader + " --set x=editor_request_begin_play",
-            "python .claude/scripts/tools/ue_python.py " + reader + "; python .claude/scripts/tools/ue_python.py " + writer,
+            "python Tools/Orchestrator/tools/ue_python.py " + reader,
+            "timeout 30 python Tools/Orchestrator/tools/ue_python.py \"" + reader + "\" --set mode=read 2>&1 | tail -3",
+            "python Tools/Orchestrator/tools/ue_python.py " + writer,
+            "python Tools/Orchestrator/tools/ue_python.py $SP/peek.py",
+            "python Tools/Orchestrator/tools/ue_python.py " + reader + " --set x=editor_request_begin_play",
+            "python Tools/Orchestrator/tools/ue_python.py " + reader + "; python Tools/Orchestrator/tools/ue_python.py " + writer,
         };
         Assert.Equal(want, Classifier.ClassifyCommand(commands[index], null, new OrchProject(Path.GetTempPath(), "")).Category);
     }

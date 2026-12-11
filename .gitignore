@@ -16,4 +16,4 @@ __pycache__/
 Saved/
 
 # orch.exe as publish-orch.cmd --install puts it in a project (bin/ and *.exe above cover it; the DLL beside it too)
-.claude/scripts/orch/bin/
+Tools/Orchestrator/orch/bin/

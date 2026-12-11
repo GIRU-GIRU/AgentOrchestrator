@@ -41,7 +41,7 @@ public sealed class OrchPaths
     public string ResumeDir => PyPath.Join(StateDir, "resume");
 
     /// <summary>The installed orch.exe (publish-orch.cmd --install). Nothing runs it in place: a running exe cannot be replaced.</summary>
-    public string ShippedExe => PyPath.Join(Project, ".claude", "scripts", "orch", "bin", "orch.exe");
+    public string ShippedExe => PyPath.Join(Project, "Tools", "Orchestrator", "orch", "bin", "orch.exe");
 
     /// <summary>Where orch.cmd keeps a copy of each installed version, one folder per bin/orch.version, and runs it from.</summary>
     public string RunDir => PyPath.Join(Project, "Saved", "Orchestration", "run");
@@ -53,8 +53,8 @@ public sealed class OrchPaths
     }
 
     /// <summary>
-    /// The exe runs from .claude/scripts/orch/bin, from a run copy under Saved/Orchestration/run, or from a dev build, so PROJECT is the
-    /// nearest folder above the exe, then above the working directory, that holds .claude/scripts/orch.cmd; the working directory if none does.
+    /// The exe runs from Tools/Orchestrator/orch/bin, from a run copy under Saved/Orchestration/run, or from a dev build, so PROJECT is the
+    /// nearest folder above the exe, then above the working directory, that holds Tools/Orchestrator/orch.cmd; the working directory if none does.
     /// </summary>
     public static OrchPaths Resolve(OrchEnvironment env)
     {
@@ -84,7 +84,7 @@ public sealed class OrchPaths
     {
         for (var dir = string.IsNullOrEmpty(start) ? null : new DirectoryInfo(start); dir is not null; dir = dir.Parent)
         {
-            if (File.Exists(Path.Combine(dir.FullName, ".claude", "scripts", "orch.cmd")))
+            if (File.Exists(Path.Combine(dir.FullName, "Tools", "Orchestrator", "orch.cmd")))
             {
                 return PyPath.AbsPath(dir.FullName);
             }

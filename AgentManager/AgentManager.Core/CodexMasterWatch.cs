@@ -13,7 +13,7 @@ namespace AgentManager.Core;
 /// </summary>
 public sealed class CodexMasterWatch(string wakeFolder) : IDisposable
 {
-    public const string WATCHER = ".claude/skills/master-agent/watch.py";
+    public const string WATCHER = "Tools/Orchestrator/master-agent/watch.py";
 
     /// <summary>A typed wake arrives as a prompt, like the user's own words, so it says whose it is.</summary>
     public const string WAKE_PREFIX = "[watcher, not the user]";

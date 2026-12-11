@@ -710,7 +710,7 @@ public sealed partial class Orchestrator
     {
         var lines = new List<string>
         {
-            "[orchestrator] Shared editor/build/PIE/p4 access is coordinated by `" + ORCH_CMD + "` (.claude/scripts/orchestration.md). "
+            "[orchestrator] Shared editor/build/PIE/p4 access is coordinated by `" + ORCH_CMD + "` (Tools/Orchestrator/orchestration.md). "
                 + "Single lane commands auto-acquire when free; for multi-step editor work run `" + ORCH_CMD + " acquire --kind PIE|Build|Editor|Test|Sync|Deploy "
                 + "--purpose \"...\" --wait 540`; on exit 3 run `" + ORCH_CMD + " acquire --id <id> --until-granted` in the background and go by its exit code (0 granted, "
                 + "2 dropped); `" + ORCH_CMD + " finish --id <id>` when idle. Track multi-turn work with "

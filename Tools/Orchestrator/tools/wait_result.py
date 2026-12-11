@@ -1,8 +1,8 @@
 """Wait for a harness without waiting out a run that already died. No dependencies; takes no lane.
 
-    python .claude/scripts/tools/wait_result.py <result file> --timeout 600 [--driver-pid N] [--log <editor log>] [--since <epoch>]
-    python .claude/scripts/tools/wait_result.py --pie-ready --timeout 120 [--players 2]
-    python .claude/scripts/tools/wait_result.py --pie-stopped --timeout 60
+    python Tools/Orchestrator/tools/wait_result.py <result file> --timeout 600 [--driver-pid N] [--log <editor log>] [--since <epoch>]
+    python Tools/Orchestrator/tools/wait_result.py --pie-ready --timeout 120 [--players 2]
+    python Tools/Orchestrator/tools/wait_result.py --pie-stopped --timeout 60
 
 Returns as soon as one of these happens; the last line printed names it:
 
@@ -23,7 +23,7 @@ Ready means the authority world has a game mode, all client worlds exist and --p
 have joined. A harness that also needs pawns waits for them itself.
 
 The editor log defaults to Saved/Logs/<Name>.log of the project: the single *.uproject in the project root (the folder
-that holds .claude/), or the file ORCH_UPROJECT names. With neither, pass --log.
+that contains Tools/Orchestrator/), or the file ORCH_UPROJECT names. With neither, pass --log.
 """
 import argparse
 import glob

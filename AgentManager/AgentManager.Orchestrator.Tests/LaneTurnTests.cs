@@ -8,7 +8,7 @@ public sealed class LaneTurnTests : IDisposable
 {
     private const string BUILD = OrchHarness.BUILD;
 
-    private const string EDITOR_CALL = "python .claude/scripts/tools/ue_python.py probe.py";
+    private const string EDITOR_CALL = "python Tools/Orchestrator/tools/ue_python.py probe.py";
 
     private readonly OrchHarness h = new();
 

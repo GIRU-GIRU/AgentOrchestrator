@@ -4,7 +4,7 @@ Reads the orchestrator journal (Saved/Orchestration/orch-events.log) for every l
 command, and the holder's Claude transcript (with its subagents, from every project folder under ~/.claude/projects) for
 what it did while it held the lane. Read-only; touches no lane.
 
-	python .claude/skills/orchestration-benchmark/bench.py [--days 7 | --since YYYY-MM-DD] [--until YYYY-MM-DD]
+	python Tools/Orchestrator/orchestration-benchmark/bench.py [--days 7 | --since YYYY-MM-DD] [--until YYYY-MM-DD]
 		[--owner <owner id prefix>] [--top 15] [--detail <grant id prefix>] [--json <path>]
 
 --since and --until also take a time, YYYY-MM-DDTHH:MM:SSZ. Nothing the journal wrote after --until counts, so a past
@@ -26,12 +26,16 @@ import tokenize
 from collections import Counter, defaultdict
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
-MASTER_WATCHER = os.path.normcase(os.path.join(ROOT, '.claude', 'skills', 'master-agent', 'watch.py'))
+# Historical transcripts keep the command path that was used before the tools moved.
+MASTER_WATCHERS = {
+	os.path.normcase(os.path.join(ROOT, 'Tools', 'Orchestrator', 'master-agent', 'watch.py')),
+	os.path.normcase(os.path.join(ROOT, '.claude', 'skills', 'master-agent', 'watch.py')),
+}
 JOURNAL = os.path.join(ROOT, 'Saved', 'Orchestration', 'orch-events.log')
 DB = os.path.join(ROOT, 'Saved', 'Orchestration', 'orch.db')
 PROJECTS = os.path.expanduser(os.path.join('~', '.claude', 'projects'))
 SCRATCH_ROOT = os.path.expanduser(os.path.join('~', 'AppData', 'Local', 'Temp', 'claude'))
-SCRIPT_ROOTS = (os.path.join(ROOT, '.claude', 'scripts'), os.path.join(ROOT, 'Saved', 'Orchestration'))
+SCRIPT_ROOTS = (os.path.join(ROOT, 'Tools', 'Orchestrator'), os.path.join(ROOT, 'Saved', 'Orchestration'))
 SCRIPT_ROOT_SKIPS = {'Logs', 'Crashes', '__pycache__'}
 LANE_KINDS = ('PIE', 'Build', 'Editor', 'Sync', 'Test')
 LINE = re.compile(r'^(\S+Z) (\S+)\s+(\S+)\s+(.*)$')
@@ -170,7 +174,7 @@ def native_path(path):
 
 
 class ScriptIndex:
-	"""A script a command names, found by path, then in its session's scratchpad, then by file name under .claude/scripts, Tools and Saved/Orchestration."""
+	"""A script a command names, found by path, then in its session's scratchpad, then by file name under Tools/Orchestrator, Tools and Saved/Orchestration."""
 
 	def __init__(self):
 		self.by_name = None
@@ -466,7 +470,7 @@ def note_python(args, cwd, session, written, facts, depth):
 		name = base_name(word).lower()
 		if name == 'watch.py':
 			path = os.path.abspath(os.path.join(cwd or ROOT, native_path(word)))
-			if os.path.normcase(path) == MASTER_WATCHER:
+			if os.path.normcase(path) in MASTER_WATCHERS:
 				# The master's watcher outlives individual holds. --astras only prints a status report.
 				if '--astras' not in args[i + 1:]:
 					facts['observer'] += 1

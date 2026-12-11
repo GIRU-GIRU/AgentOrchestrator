@@ -3,7 +3,7 @@ rem Publishes orch.exe (Native AOT) to Orch\publish\. The native link step finds
 rem
 rem   publish-orch.cmd --install [<project root>]
 rem
-rem also copies orch.exe and e_sqlite3.dll into <project root>\.claude\scripts\orch\bin (default: this repository's root) and stamps
+rem also copies orch.exe and e_sqlite3.dll into <project root>\Tools\Orchestrator\orch\bin (default: this repository's root) and stamps
 rem bin\orch.version with the first 16 hex digits of the exe's SHA-256. orch.cmd runs each version from its own copy under
 rem Saved\Orchestration\run\<version>, so nothing runs the installed exe and installing again never fails on a running one.
 setlocal
@@ -12,7 +12,7 @@ dotnet publish "%~dp0Orch\Orch.csproj" -c Release -r win-x64 -o "%~dp0Orch\publi
 if /i not "%~1"=="--install" exit /b 0
 set "ROOT=%~2"
 if not defined ROOT set "ROOT=%~dp0.."
-set "BIN=%ROOT%\.claude\scripts\orch\bin"
+set "BIN=%ROOT%\Tools\Orchestrator\orch\bin"
 if not exist "%BIN%" mkdir "%BIN%" || exit /b 1
 copy /y "%~dp0Orch\publish\orch.exe" "%BIN%\orch.exe" >nul || exit /b 1
 copy /y "%~dp0Orch\publish\e_sqlite3.dll" "%BIN%\e_sqlite3.dll" >nul || exit /b 1

@@ -76,11 +76,11 @@ public sealed class EditorLaunchTests
         Assert.True(result.IsUp);
         Assert.Equal(3, runner.Calls.Count);
         var acquire = runner.Calls[0];
-        Assert.Equal(@"C:\Work\Game\.claude\scripts\orch.cmd", acquire.Command);
+        Assert.Equal(@"C:\Work\Game\Tools\Orchestrator\orch.cmd", acquire.Command);
         Assert.Equal(["--as", "user-editor-4242-12345", "--owner-pid", "4242", "acquire", "--kind", "Editor"], acquire.Arguments[..7]);
         Assert.Equal("0", acquire.Arguments[Array.IndexOf(acquire.Arguments, "--wait") + 1]);
         Assert.Equal("python", runner.Calls[1].Command);
-        Assert.Equal([@"C:\Work\Game\.claude\scripts\tools\editor_rebuild.py", "--relaunch-only"], runner.Calls[1].Arguments);
+        Assert.Equal([@"C:\Work\Game\Tools\Orchestrator\tools\editor_rebuild.py", "--relaunch-only"], runner.Calls[1].Arguments);
         Assert.Equal(["--as", "user-editor-4242-12345", "--owner-pid", "4242", "finish"], runner.Calls[2].Arguments[..5]);
     }
 

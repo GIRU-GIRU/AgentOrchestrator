@@ -1,10 +1,10 @@
 """Sync this workspace from Perforce with its progress on show in Agent Manager, under a Sync lane grant.
 
-    python .claude/scripts/tools/sync.py --check                    what is behind, as one JSON line; read-only, needs no grant
-    python .claude/scripts/tools/sync.py [--code-only] [--by NAME] [--as OWNER]
+    python Tools/Orchestrator/tools/sync.py --check                    what is behind, as one JSON line; read-only, needs no grant
+    python Tools/Orchestrator/tools/sync.py [--code-only] [--by NAME] [--as OWNER]
 
 The workspace and server are p4's own (P4CONFIG, P4CLIENT, `p4 set`); the files synced are the project folder, the one that
-holds .claude/, as that workspace maps it. Nothing here names a depot path or a client.
+contains Tools/Orchestrator/, as that workspace maps it. Nothing here names a depot path or a client.
 
 The sync pins the depot's head change first and previews the sync to it, so the total is exact; then it syncs that list in
 batches, because p4 writing into a pipe holds its per-file lines back until it ends, and after each batch it rewrites
@@ -39,7 +39,7 @@ import tempfile
 import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
-ORCH_CMD = os.path.join(ROOT, '.claude', 'scripts', 'orch.cmd')
+ORCH_CMD = os.path.join(ROOT, 'Tools', 'Orchestrator', 'orch.cmd')
 DEPOT = os.path.join(ROOT, '...')
 PROGRESS_PATH = os.path.join(ROOT, 'Saved', 'Orchestration', 'progress', 'sync.json')
 STATUS_PATH = os.path.join(ROOT, 'Saved', 'Orchestration', 'orch-status.json')

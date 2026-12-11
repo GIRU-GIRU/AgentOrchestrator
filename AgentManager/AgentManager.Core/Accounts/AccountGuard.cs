@@ -24,7 +24,7 @@ public sealed class AccountGuard
 
     private const string WARN = "warn";
 
-    private const string ASTRA_SCRIPT = ".claude/skills/master-agent/astra.py";
+    private const string ASTRA_SCRIPT = "Tools/Orchestrator/master-agent/astra.py";
 
     private const string PYTHON = "python";
 

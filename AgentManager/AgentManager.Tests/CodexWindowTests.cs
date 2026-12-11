@@ -166,12 +166,12 @@ public sealed class CodexWindowTests
     [Fact]
     public void WindowsOpenedTogetherEachGetTheThreadOfTheirOwnPrompt()
     {
-        const string LOGIN = "Run .claude/scripts/orch.cmd --as astra-login-flow inbox login-flow and do what it says.";
-        const string FX = "Run .claude/scripts/orch.cmd --as astra-export-csv inbox export-csv and do what it says.";
+        const string LOGIN = "Run Tools/Orchestrator/orch.cmd --as astra-login-flow inbox login-flow and do what it says.";
+        const string FX = "Run Tools/Orchestrator/orch.cmd --as astra-export-csv inbox export-csv and do what it says.";
         var opened = DAY.AddHours(1);
         (int, DateTimeOffset, string?)[] windows =
         [
-            (1200, opened, "\"C:\\codex.exe\"  \"Run .claude/scripts/orch.cmd --as astra-layout inbox layout and do what it says.\""),
+            (1200, opened, "\"C:\\codex.exe\"  \"Run Tools/Orchestrator/orch.cmd --as astra-layout inbox layout and do what it says.\""),
             (1300, opened, $"\"C:\\codex.exe\"  \"{FX}\""),
             (1400, opened, $"\"C:\\codex.exe\"  \"{LOGIN}\""),
         ];
@@ -204,7 +204,7 @@ public sealed class CodexWindowTests
     [Fact]
     public void AWindowReopenedWithAPromptIsStillFoundByTheThreadItResumes()
     {
-        var arguments = CodexWindows.ResumeArguments("\"C:\\codex.exe\" resume 00000000-0000-7000-8000-000000000002 \"Run .claude/scripts/orch.cmd --as astra-login-flow inbox login-flow\"");
+        var arguments = CodexWindows.ResumeArguments("\"C:\\codex.exe\" resume 00000000-0000-7000-8000-000000000002 \"Run Tools/Orchestrator/orch.cmd --as astra-login-flow inbox login-flow\"");
 
         Assert.Equal(1400, CodexWindows.WindowResuming("00000000-0000-7000-8000-000000000002", null, [(1400, arguments!)]));
     }

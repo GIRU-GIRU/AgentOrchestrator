@@ -182,17 +182,17 @@ public sealed class AstraTitleTests
     [Fact]
     public void ThePromptAReopenedAstraIsGivenStillTitlesItsCard()
     {
-        var card = BridgeRules.AstraTitle("Run .claude/scripts/orch.cmd --as astra-login-flow inbox login-flow and do what it says. Put --as astra-login-flow before the command word on every orch.cmd call in this job.");
+        var card = BridgeRules.AstraTitle("Run Tools/Orchestrator/orch.cmd --as astra-login-flow inbox login-flow and do what it says. Put --as astra-login-flow before the command word on every orch.cmd call in this job.");
 
         Assert.Equal("Astra: login-flow", card);
         Assert.True(BridgeRules.LeavesNoClosedCard(AgentKind.Codex, card, false));
     }
 
     [Theory]
-    [InlineData("Run .claude/scripts/orch.cmd --as astra-login-flow inbox login-flow and do what it says. Put --as astra-login-flow before the command word on every orch.cmd call in this job.", "Astra: login-flow")]
-    [InlineData("Run .claude/scripts/orch.cmd --as astra-export-csv inbox export-csv and do what it says.", "Astra: export-csv")]
+    [InlineData("Run Tools/Orchestrator/orch.cmd --as astra-login-flow inbox login-flow and do what it says. Put --as astra-login-flow before the command word on every orch.cmd call in this job.", "Astra: login-flow")]
+    [InlineData("Run Tools/Orchestrator/orch.cmd --as astra-export-csv inbox export-csv and do what it says.", "Astra: export-csv")]
     [InlineData("Run the game and check the door", null)]
-    [InlineData("Run .claude/scripts/orch.cmd inbox login-flow", null)]
+    [InlineData("Run Tools/Orchestrator/orch.cmd inbox login-flow", null)]
     [InlineData(null, null)]
     public void AnAstraWindowIsTitledByItsChannel(string? firstPrompt, string? expected)
     {
@@ -203,7 +203,7 @@ public sealed class AstraTitleTests
     public void ALongChannelCutOffInTheStoredPromptStillGivesTheTitle()
     {
         var channel = new string('x', 90);
-        var stored = Json.OneLine($"Run .claude/scripts/orch.cmd --as astra-{channel} inbox {channel} and do what it says.", 120);
+        var stored = Json.OneLine($"Run Tools/Orchestrator/orch.cmd --as astra-{channel} inbox {channel} and do what it says.", 120);
 
         Assert.StartsWith("Astra: xxx", BridgeRules.AstraTitle(stored));
     }
@@ -314,7 +314,7 @@ public sealed class ClaudeLinesTests
         var tracker = new SessionTracker();
         var chat = new ChatLog();
         Apply("""{"type":"user","timestamp":"2026-11-01T10:00:00Z","message":{"content":"get the poses up"}}""", tracker, chat);
-        Apply("""{"type":"assistant","timestamp":"2026-11-01T10:00:05Z","message":{"id":"m1","content":[{"type":"tool_use","id":"bg1","name":"Bash","input":{"command":".claude/scripts/orch.cmd inbox --wait 300","run_in_background":true}}]}}""", tracker, chat);
+        Apply("""{"type":"assistant","timestamp":"2026-11-01T10:00:05Z","message":{"id":"m1","content":[{"type":"tool_use","id":"bg1","name":"Bash","input":{"command":"Tools/Orchestrator/orch.cmd inbox --wait 300","run_in_background":true}}]}}""", tracker, chat);
         Apply("""{"type":"user","timestamp":"2026-11-01T10:00:06Z","toolUseResult":{"backgroundTaskId":"task1"},"message":{"content":[{"type":"tool_result","tool_use_id":"bg1","content":"running in background"}]}}""", tracker, chat);
         Apply("""{"type":"assistant","timestamp":"2026-11-01T10:00:10Z","message":{"id":"m2","stop_reason":"end_turn","content":[{"type":"text","text":"Waiting on Astra."}]}}""", tracker, chat);
         return (tracker, chat);
@@ -347,7 +347,7 @@ public sealed class ClaudeLinesTests
         var chat = new ChatLog();
         Apply("""{"type":"user","timestamp":"2026-11-01T10:00:00Z","message":{"content":"get the poses up"}}""", tracker, chat);
         Apply("""{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-01T10:00:06Z","content":"<task-notification>\n<task-id>task1</task-id>\n<tool-use-id>bg1</tool-use-id>\n<status>completed</status>\n</task-notification>"}""", tracker, chat);
-        Apply("""{"type":"assistant","timestamp":"2026-11-01T10:00:05Z","message":{"id":"m1","content":[{"type":"tool_use","id":"bg1","name":"Bash","input":{"command":".claude/scripts/orch.cmd inbox --wait 300","run_in_background":true}}]}}""", tracker, chat);
+        Apply("""{"type":"assistant","timestamp":"2026-11-01T10:00:05Z","message":{"id":"m1","content":[{"type":"tool_use","id":"bg1","name":"Bash","input":{"command":"Tools/Orchestrator/orch.cmd inbox --wait 300","run_in_background":true}}]}}""", tracker, chat);
 
         Assert.Equal(0, tracker.RunningCommandsSince(PROCESS_START));
         Assert.Null(tracker.ListeningSince(PROCESS_START));
@@ -394,7 +394,7 @@ public sealed class ClaudeLinesTests
     [InlineData("UnrealEditor.exe MyGame.uproject -server -log", false)]
     [InlineData("MyGameServer.exe -log", false)]
     [InlineData("python build_server.py", false)]
-    [InlineData(".claude/scripts/orch.cmd inbox --wait 300", false)]
+    [InlineData("Tools/Orchestrator/orch.cmd inbox --wait 300", false)]
     [InlineData("dotnet build AgentManager.sln", false)]
     public void WhatCountsAsAServer(string command, bool expected)
     {
@@ -582,8 +582,8 @@ public sealed class RulesTests
     [Theory]
     [InlineData("Build.bat MyGameEditor Win64 Development", Activity.Build)]
     [InlineData("dotnet test Api.Tests", Activity.Test)]
-    [InlineData("python .claude/scripts/tools/ue_python.py check.py", Activity.Test)]
-    [InlineData(".claude/scripts/orch.cmd acquire --kind PIE --wait 540", Activity.Lane)]
+    [InlineData("python Tools/Orchestrator/tools/ue_python.py check.py", Activity.Test)]
+    [InlineData("Tools/Orchestrator/orch.cmd acquire --kind PIE --wait 540", Activity.Lane)]
     [InlineData("git status", Activity.Tools)]
     public void CommandsAreClassified(string command, Activity expected)
     {
@@ -593,9 +593,9 @@ public sealed class RulesTests
     [Theory]
     [InlineData("mcp__unreal-mcp__call_tool", null, true)]
     [InlineData("mcp__unreal-mcp__list_toolsets", null, true)]
-    [InlineData("Bash", "python .claude/scripts/tools/ue_python.py check.py", true)]
+    [InlineData("Bash", "python Tools/Orchestrator/tools/ue_python.py check.py", true)]
     [InlineData("PowerShell", "curl.exe -s http://127.0.0.1:8000/mcp", true)]
-    [InlineData("exec_command", "python .claude/scripts/tools/ue_python.py check.py", true)]
+    [InlineData("exec_command", "python Tools/Orchestrator/tools/ue_python.py check.py", true)]
     [InlineData("Bash", "Build.bat MyGameEditor Win64 Development", false)]
     [InlineData("Bash", "git status", false)]
     [InlineData("Read", "ue_python.py", false)]
@@ -643,11 +643,11 @@ public sealed class BridgeRulesTests
     }
 
     [Theory]
-    [InlineData(".claude/scripts/orch.cmd inbox parser-pull --wait 540", "parser-pull")]
-    [InlineData("until out=$(.claude/scripts/orch.cmd inbox --wait 300); [ \"$out\" != \"inbox empty\" ]; do :; done", "*")]
+    [InlineData("Tools/Orchestrator/orch.cmd inbox parser-pull --wait 540", "parser-pull")]
+    [InlineData("until out=$(Tools/Orchestrator/orch.cmd inbox --wait 300); [ \"$out\" != \"inbox empty\" ]; do :; done", "*")]
     [InlineData("Saved/Orchestration/run/7/orch.exe inbox test-docs --wait 60", "test-docs")]
-    [InlineData(".claude/scripts/orch.cmd inbox parser-pull", null)]
-    [InlineData(".claude/scripts/orch.cmd msg --to parser-pull \"hi\"", null)]
+    [InlineData("Tools/Orchestrator/orch.cmd inbox parser-pull", null)]
+    [InlineData("Tools/Orchestrator/orch.cmd msg --to parser-pull \"hi\"", null)]
     public void ListeningCommandsNameTheirChannel(string command, string? channel)
     {
         Assert.Equal(channel, BridgeRules.ListenChannel(command));
@@ -774,7 +774,7 @@ public sealed class BridgeChannelTests
     [Fact]
     public void ChannelsAreFoundInInboxAndMsgCommands()
     {
-        var command = "text(await tools.exec_command({cmd:'.claude/scripts/orch.cmd inbox parser-pull --wait 540'})); .claude/scripts/orch.cmd msg --to test-docs \"x\"; orch.cmd msg --to claude:1:2 \"y\"";
+        var command = "text(await tools.exec_command({cmd:'Tools/Orchestrator/orch.cmd inbox parser-pull --wait 540'})); Tools/Orchestrator/orch.cmd msg --to test-docs \"x\"; orch.cmd msg --to claude:1:2 \"y\"";
 
         Assert.Equal(["parser-pull", "test-docs"], BridgeRules.MentionedChannels(command).ToArray());
     }

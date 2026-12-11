@@ -1,7 +1,7 @@
 """Waits, however long it takes, until the Master Agent has something to look at, prints it and exits.
 
-    python .claude/skills/master-agent/watch.py     (run_in_background: the exit is the wake-up; a quiet day costs nothing)
-    python .claude/skills/master-agent/watch.py --astras     why each Astra's window stays open, and which are closed; changes nothing
+    python Tools/Orchestrator/master-agent/watch.py     (run_in_background: the exit is the wake-up; a quiet day costs nothing)
+    python Tools/Orchestrator/master-agent/watch.py --astras     why each Astra's window stays open, and which are closed; changes nothing
 
 It only reads the orchestrator's feed and Agent Manager's live.json, and takes no lane. MEMORY is what it has already
 reported, so nothing that happens between two runs is lost or said twice. It closes an Astra whose job looks done and reopens it
@@ -687,7 +687,7 @@ def master_mail(memory):
 		return []
 	memory['mailSeen'] = rows[-1][0]
 	first = rows[-1][1].split('\n', 1)[0][:120]
-	return ['MAIL %d for %s, newest: %s | read it: .claude/scripts/orch.cmd --as %s inbox %s' % (len(rows), MASTER_INBOX, first, MASTER_INBOX, MASTER_INBOX)]
+	return ['MAIL %d for %s, newest: %s | read it: Tools/Orchestrator/orch.cmd --as %s inbox %s' % (len(rows), MASTER_INBOX, first, MASTER_INBOX, MASTER_INBOX)]
 
 
 TOUCHED_TAIL_BYTES = 4_000_000

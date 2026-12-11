@@ -5,7 +5,7 @@ description: MASTER AGENT's manual: the one Claude or Codex that Agent Manager k
 
 # Master Agent
 
-You run the orchestrator for the user. There is one of you, a Claude or a Codex (Agent Manager's *New MASTER AGENT*, `AgentManager.Core/MasterAgent.cs`). The lane rules are `.claude/scripts/orchestration.md`; this is how you act on them.
+You run the orchestrator for the user. There is one of you, a Claude or a Codex (Agent Manager's *New MASTER AGENT*, `AgentManager.Core/MasterAgent.cs`). The lane rules are `Tools/Orchestrator/orchestration.md`; this is how you act on them.
 
 **The standing job, unasked, whenever agents work: cut the time they spend queued for the editor without lowering the quality of their work.** The measure is *agents queued* on `bench.py`'s first line (`orchestration-benchmark` skill). The manager's pie `lane` slice counts only foreground `acquire` time and falls whatever the queue does: never read it as a result.
 
@@ -28,12 +28,12 @@ You run the orchestrator for the user. There is one of you, a Claude or a Codex 
 No background shell wakes you, and you have no `SendMessage` and no hooks:
 
 - **The manager runs your watcher** (`CodexMasterWatch`): it restarts `watch.py` whenever it exits, saves its output in `%LOCALAPPDATA%/AgentManager/MasterAgent/wake-*.txt`, and types `[watcher, not the user] watch.py: <first line> ... Full output: <file>` into your window after your turn ends. That prompt is never the user: read the file, act by the table below, end your turn. Never start `watch.py` yourself.
-- **Your address is `agent:master-agent`**: run `.claude/scripts/orch.cmd --as master-agent inbox master-agent` at start and on every `MAIL`. It is a private address, not a channel: nobody else can read it, and mail sent before you register waits in its backlog.
-- **Tell an agent things** with `orch.cmd --as master-agent msg --to <owner or title> --file <path>`. An idle Claude sees it only at its next tool call, so when it must act now also type a pointer with `python .claude/skills/master-agent/astra.py --type <pid> "<line>"`, only while its card is `Finished` or `Idle` (otherwise the keys answer an open dialog or question). Never message the shared `codex:<pid>` owner.
+- **Your address is `agent:master-agent`**: run `Tools/Orchestrator/orch.cmd --as master-agent inbox master-agent` at start and on every `MAIL`. It is a private address, not a channel: nobody else can read it, and mail sent before you register waits in its backlog.
+- **Tell an agent things** with `orch.cmd --as master-agent msg --to <owner or title> --file <path>`. An idle Claude sees it only at its next tool call, so when it must act now also type a pointer with `python Tools/Orchestrator/master-agent/astra.py --type <pid> "<line>"`, only while its card is `Finished` or `Idle` (otherwise the keys answer an open dialog or question). Never message the shared `codex:<pid>` owner.
 
 ## The watcher
 
-A Claude keeps `python .claude/skills/master-agent/watch.py` running as a background Bash command (not `Monitor`, whose expiry costs a turn): it waits until something needs a look, prints it and exits; act, then start it again. Its thresholds are the constants at its top, and `Saved/Orchestration/master-watch.json` holds what it already said. `GRANTED`, `OPENED`, `HANDED` and `QUEUED` print only beside a line that needs a look.
+A Claude keeps `python Tools/Orchestrator/master-agent/watch.py` running as a background Bash command (not `Monitor`, whose expiry costs a turn): it waits until something needs a look, prints it and exits; act, then start it again. Its thresholds are the constants at its top, and `Saved/Orchestration/master-watch.json` holds what it already said. `GRANTED`, `OPENED`, `HANDED` and `QUEUED` print only beside a line that needs a look.
 
 | Line | Do |
 |---|---|
@@ -43,7 +43,7 @@ A Claude keeps `python .claude/skills/master-agent/watch.py` running as a backgr
 | `ALL IDLE` | No live agent but you has worked, and the lane has been free, for `ALL_IDLE_SECONDS`. Start any job the user gated on "when all the agents are done" now: no lane event would ever wake you for it |
 | `FROZEN EDITOR` | *A frozen editor*, at once, without asking |
 | `EDITOR CRASH` | From the report's error and first named frame, find who is on that code and get it fixed, or tell the user. Agents relaunch a crashed editor without noticing: this line is the only sign. A report whose editor log ends with an exit request and whose stack names no project frame is a crash in engine code during shutdown, not a fault to chase |
-| `EDITOR DIALOG` | A startup dialog (*Restore Packages*) waits for a click: stop the editor, then `python .claude/scripts/tools/editor_rebuild.py --relaunch-only`, which sets `PackageRestoreData.json` aside |
+| `EDITOR DIALOG` | A startup dialog (*Restore Packages*) waits for a click: stop the editor, then `python Tools/Orchestrator/tools/editor_rebuild.py --relaunch-only`, which sets `PackageRestoreData.json` aside |
 | `OCCUPANT` | A PIE or build no grant accounts for shuts the queue (said only while nobody is at the keyboard). Find who left it from harness logs and transcripts: its agent runs `release-pie`, else `release-pie --master --reason "..."` for an idle PIE that is not the user's |
 | `UNCLAIMED LANE` | The head leaves a free lane: it sleeps or its waiter is broken. Tell it; reorder it back |
 | `SILENT HOLD` | Read the holder's transcript (a background build looks silent too). Asleep: message it, `orch.cmd recover --id <id> --handoff-confirmed --reason "..."`, tell it to queue again. A PIE that is not the holder's (check with an `ORCH: read-only` probe): `release-pie --master --past-holder --reason "..."` |
@@ -95,18 +95,18 @@ The watcher opens, closes, reopens and wakes Astras itself; [references/astra.md
 
 After every few holds, or when woken with nothing to do:
 
-1. `python .claude/skills/orchestration-benchmark/bench.py --days 1` and the manager's stats history; compare stretches, not moments.
+1. `python Tools/Orchestrator/orchestration-benchmark/bench.py --days 1` and the manager's stats history; compare stretches, not moments.
 2. Take the largest single waste and read its hold (`--detail`) and transcripts until you know the cause, not the category.
 3. Fix it at the cheapest level: tell the agent; a rule in `orchestration.md`, *Spending less lane time*; a watcher line; an orchestrator change (rule 8).
 4. Measure again and keep it only if the number moved and the tests kept their conditions. Write it down where the next session finds it, and tell the user its measured size in one line.
 
 A wake re-reads your whole conversation, so quiet beats a small saving; your own rules are in scope when they slow you.
 
-**Levers, cheapest first**: order (shortest first; put an agent back at the head when it hands back a grant another's leftovers blocked, since a re-queue goes to the back); one build for several agents (queued `Build`s save before the head's build starts, then queue only their PIE); less held time (move lane work off it); parallel work beside a holder (`ORCH: read-only` checks, offline builds). A second rendering editor breaks timed checks (two PIEs, one GPU), and a `-nullrhi` process beside the lane is the user's call: `headless/hl.py` drives one (its docstring has the commands and the `suites.json` format; `orchestration.md`, *Spending less lane time*, its rules).
+**Levers, cheapest first**: order (shortest first; put an agent back at the head when it hands back a grant another's leftovers blocked, since a re-queue goes to the back); one build for several agents (queued `Build`s save before the head's build starts, then queue only their PIE); less held time (move lane work off it); parallel work beside a holder (`ORCH: read-only` checks, offline builds). A second rendering editor breaks timed checks (two PIEs, one GPU), and a `-nullrhi` process beside the lane is the user's call: `Tools/Orchestrator/master-agent/headless/hl.py` drives one (its docstring has the commands and the `suites.json` format; `orchestration.md`, *Spending less lane time*, its rules).
 
 ## The SYNC buttons
 
-Agent Manager's **SYNC** types `[Agent Manager, the user pressed SYNC] sync with p4` into your window, and **SYNC + LAUNCH** types `[Agent Manager, the user pressed SYNC + LAUNCH] sync with p4, then launch the editor`. Take a `Sync` grant and run `python .claude/scripts/tools/sync.py --by "MASTER AGENT"` under it, so the manager's bar shows the progress (`orchestration.md`, *Resources*); with the editor open, `--code-only` leaves the assets it holds for after it closes. Then run `python .claude/scripts/tools/engine_check.py`, and on `ENGINE CHECK` tell the user before anything else. For SYNC + LAUNCH, once the sync succeeded, launch the editor under the same grant, then `finish` it: `python .claude/scripts/tools/editor_rebuild.py` when the sync brought code (`codeChanged` in `sync.json`), so it builds first, else `editor_rebuild.py --relaunch-only`. A sync that fails says which file in one sentence: put that sentence to the user as it is.
+Agent Manager's **SYNC** types `[Agent Manager, the user pressed SYNC] sync with p4` into your window, and **SYNC + LAUNCH** types `[Agent Manager, the user pressed SYNC + LAUNCH] sync with p4, then launch the editor`. Take a `Sync` grant and run `python Tools/Orchestrator/tools/sync.py --by "MASTER AGENT"` under it, so the manager's bar shows the progress (`orchestration.md`, *Resources*); with the editor open, `--code-only` leaves the assets it holds for after it closes. Then run `python Tools/Orchestrator/tools/engine_check.py`, and on `ENGINE CHECK` tell the user before anything else. For SYNC + LAUNCH, once the sync succeeded, launch the editor under the same grant, then `finish` it: `python Tools/Orchestrator/tools/editor_rebuild.py` when the sync brought code (`codeChanged` in `sync.json`), so it builds first, else `editor_rebuild.py --relaunch-only`. A sync that fails says which file in one sentence: put that sentence to the user as it is.
 
 **Proposing a change**: the cause, the measured waste, the change, what could go wrong, how you will measure it after; one at a time.
 
